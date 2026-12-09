@@ -1,0 +1,37 @@
+{
+  "$schema": "https://vuesp.ru/schemas/vuesp.json",
+  "version": 1,
+  "repository": "https://github.com/bondrogeen/vuesp.shinwa-bms",
+  "name": "vuesp.shinwa-bms",
+  "summary": "Saihang / Anenji 12.8 В 100 А·ч LiFePO4 BMS на ESP32-C3: локальный web UI, ячейки, температуры, ток, SOC и защиты по UART.",
+  "description": "## Saihang BMS 12.8 В\n\nПрошивка Vuesp для BMS Saihang (батарея Anenji 12.8 В 100 А·ч LiFePO4) на ESP32-C3. BMS подключена по UART 9600 8N1 (RX GPIO5, TX GPIO6); прошивка опрашивает ASCII-HEX кадры `B0`, `31E0` и `33E0`.\n\nВ web UI доступны напряжение, ток, ёмкость, SOC, четыре ячейки, четыре NTC, циклы и битовые статусы защит. Данные также доступны скриптам через `$device.*`.\n\nОграничения: протокол рассчитан на 4 ячейки, только чтение, для RS232 нужен преобразователь уровней.",
+  "descriptionEn": "## Saihang BMS 12.8 V\n\nVuesp firmware for a Saihang BMS (Anenji 12.8 V 100 Ah LiFePO4 battery) on ESP32-C3. The BMS is connected over UART 9600 8N1 (RX GPIO5, TX GPIO6); the firmware polls ASCII-HEX frames `B0`, `31E0` and `33E0`.\n\nThe web UI shows voltage, current, capacity, SOC, four cells, four NTC sensors, cycles and protection bitmasks. The same data is available to scripts through `$device.*`.\n\nLimitations: the protocol assumes 4 cells, read-only, and an RS232 level converter is required for RS232 batteries.",
+  "screenshots": [],
+  "platforms": [
+    "ESP32-C3"
+  ],
+  "tags": [
+    "esp32-c3",
+    "bms",
+    "battery",
+    "lifepo4",
+    "uart",
+    "saihang",
+    "anenji",
+    "vuesp"
+  ],
+  "firmware": {
+    "version": "6.8.1",
+    "board": "esp32-c3-devkitm-1"
+  },
+  "links": {
+    "docs": "https://github.com/bondrogeen/vuesp.shinwa-bms/blob/HEAD/DOCS.md"
+  },
+  "license": "MIT",
+  "template": {
+    "source": "github:bondrogeen/vuesp",
+    "ref": "master",
+    "commit": "ffe5e3cca22b25a37b724a2ba5530c8606a80906"
+  },
+  "preset": "bms"
+}

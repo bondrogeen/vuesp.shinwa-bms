@@ -9,15 +9,15 @@
 #define GPIO_DISABLED_OFF 0
 #define GPIO_DISABLED_ON 1
 
-#define GPIO_INTERRUPT_OFF 0
-#define GPIO_INTERRUPT_RISING 1
-#define GPIO_INTERRUPT_FALLING 2
-#define GPIO_INTERRUPT_CHANGE 3
-
 constexpr uint16_t PORT_ALL_NOT_DAC =
   PORT_INPUT | PORT_INPUT_PULLUP | PORT_OUTPUT | PORT_OUTPUT_OPEN_DRAIN | PORT_PWM | PORT_ONEWIRE | PORT_ADC;
 constexpr uint16_t PORT_ALL_NOT_DAC_AND_ADC =
   PORT_INPUT | PORT_INPUT_PULLUP | PORT_OUTPUT | PORT_OUTPUT_OPEN_DRAIN | PORT_PWM | PORT_ONEWIRE;
+
+#define GPIO_INTERRUPT_OFF 0
+#define GPIO_INTERRUPT_RISING 1
+#define GPIO_INTERRUPT_FALLING 2
+#define GPIO_INTERRUPT_CHANGE 3
 
 #define LONG_PRESS_TIME 1000
 #define REPEAT_START_TIME 2000
@@ -28,8 +28,6 @@ constexpr uint16_t PORT_ALL_NOT_DAC_AND_ADC =
 #define EVENT_LONG_PRESS 1
 #define EVENT_REPEAT 2
 #define EVENT_CLICK 3
-
-#define MAX_DALLAS_SENSORS 8
 
 #include <OneWire.h>
 
@@ -44,8 +42,6 @@ uint16_t getValue(uint8_t gpio, uint16_t& value);
 void setValue(uint8_t gpio, uint16_t value);
 void setValue(uint8_t gpio, uint16_t value, uint8_t mode);
 void updatePort(uint8_t gpio, uint16_t value);
-void sendPortSnapshot(uint32_t clientId);
-void sendDallasSnapshot(uint32_t clientId);
 
 extern Port ports[];
 extern int ports_len;

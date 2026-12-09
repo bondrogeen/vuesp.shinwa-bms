@@ -1,11 +1,11 @@
 
 # Vuesp Saihang BMS
 
-Anenji 12.8V 100AH LiFePO4 Battery
+Anenji 12.8 V 100 Ah LiFePO4 battery on ESP32-C3. Прошивка `6.8.1`, web `6.8.2`, `vuesp-components@6.5.0`.
 
 ## Документация
 
-Подробное описание платы, распиновка, схема, ScriptRunner и ограничения — в [DOCS.md](./DOCS.md).
+Подробное описание платы, распиновка, схема, протокол и ограничения — в [DOCS.md](./DOCS.md).
 
 ## Особенности
 
@@ -16,8 +16,6 @@ Anenji 12.8V 100AH LiFePO4 Battery
 
 [BmsTool V1.0.18.zip](./github/BmsTool%20V1.0.18.zip) - BmsTool
 
-![foto](./github/foto.webp)
-![foto2](./github/foto2.webp)
 
 ## 📚 Short BMS Protocol Documentation (Saihang)
 
@@ -50,11 +48,11 @@ Anenji 12.8V 100AH LiFePO4 Battery
 
 ## Version History
 
-### 4.0.0 (2026-11-08)
+### 6.8.1
 
-- V4.0 device UI with the shared glass theme and light/dark modes.
-- Updated web dependencies and regenerated screenshots.
-- Release workflow publishes `esp32-c3-devkitm-1` firmware and LittleFS images.
+- Переход на шаблон Vuesp 6.8.x: `ConfigStore`, bytecode VM, AP+STA и `vuesp-components@6.5.0`.
+- BMS-драйвер вынесен в `src/bms`, данные доступны через `$device.*`.
+- CI собирает `esp32-c3-devkitm-1` firmware и LittleFS, запускает bytecode/TS-тесты.
 
 ## License
 

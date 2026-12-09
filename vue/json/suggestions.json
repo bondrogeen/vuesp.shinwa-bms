@@ -1,5 +1,35 @@
 [
-  { "label": "pass", "type": "event", "detail": "my event" },
-  { "label": "$test", "type": "var", "detail": "my test var" },
-  { "label": "test", "type": "func", "insert": "test(${0})", "detail": "my func test(id:number, text?:string)" }
+  {
+    "label": "udp",
+    "type": "func",
+    "insert": "udp(${0}, ${1})",
+    "detail": "udp(peer:number, value:string | number | array) => ok:number",
+    "description": "Send UDP data."
+  },
+  {
+    "label": "udp",
+    "type": "event",
+    "detail": "UDP packet from a peer<br>$e0=peer:number<br>$e1=type:number (0 text, 1 int, 2 uint, 3 float, 4 bytes)<br>$e2=size:number"
+  },
+  {
+    "label": "ds",
+    "type": "func",
+    "insert": "ds(${0})",
+    "detail": "ds(id:string | number) => temperature:float",
+    "description": "Dallas temperature."
+  },
+  {
+    "label": "dsCount",
+    "type": "func",
+    "insert": "dsCount()",
+    "detail": "dsCount() => count:uint",
+    "description": "Dallas sensor count."
+  },
+  {
+    "label": "udpData",
+    "type": "func",
+    "insert": "udpData(${0})",
+    "detail": "udpData(type:number) => any",
+    "description": "Read UDP payload."
+  }
 ]

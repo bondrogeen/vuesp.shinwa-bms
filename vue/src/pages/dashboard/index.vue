@@ -6,7 +6,7 @@
       <v-select :items="listMenu" @change="onMenu">
         <template #activator="{ on }">
           <v-button type="icon" @click="on.click">
-            <icon-ri-more-line class="rotate-90"></icon-ri-more-line>
+            <VIcon name="more" :size="18" class="rotate-90" />
           </v-button>
         </template>
       </v-select>
@@ -14,12 +14,10 @@
 
     <VDragDrop :items="dashboard" class="grid grid-cols-[repeat(auto-fill,_minmax(130px,_1fr))] gap-4" @update:items="dashboard = $event">
       <template #default="{ item }">
-        <component :is="getComponent(item)" v-bind="getState(item)" @setState="setState(item, $event)" @edit="onDialog(getState(item))" @clone="onClone(item)" @update="onUpdate">
+        <component v-if="getComponent(item)" :is="getComponent(item)" v-bind="getState(item)" @setState="setState(item, $event)" @edit="onDialog(getState(item))" @clone="onClone(item)" @update="onUpdate">
           <template #icon="{ icon, value }">
             <div class="size-full" :class="value ? 'animate-shake' : ''">
-              <icon-ri-battery-2-line v-if="icon === 'battery-2'" class="size-full" />
-              <icon-ri-restart-line v-if="icon === 'restart'" class="size-full" />   
-              <VIcons v-else :name="icon" />
+              <VIcons :name="icon" />
             </div>
           </template>
         </component>
@@ -35,7 +33,7 @@
         </template>
 
         <template #default="{ item }">
-          <component :is="getComponent(item)" v-bind="getState(item)" @setState="setState(item, $event)">
+          <component v-if="getComponent(item)" :is="getComponent(item)" v-bind="getState(item)" @setState="setState(item, $event)">
             <template #icon="{ icon, value }">
               <div class="size-full" :class="value ? 'animate-shake' : ''">
                 <VIcons :name="icon" />
@@ -49,12 +47,12 @@
 </template>
 
 <script setup lang="ts">
-import type { IListItem, IDashboardItem } from '@/types';
+import type { IListItem, IDashboardItem, TMessage } from '@/types';
 import type { Ref } from 'vue';
 
 import { ref } from 'vue';
-import { setStateItem, getStateItem, dashboardCards } from 'vuesp-components/dashboard';
-import { randomString } from 'vuesp-components/helpers';
+import { setStateItem, getStateItem } from 'vuesp-components/dashboard';
+import { clone, randomString } from 'vuesp-components/helpers';
 import { useFetch } from '@vueuse/core';
 
 import { KEY } from '@/utils/const';
@@ -63,12 +61,13 @@ import { CMD, PORT } from '@/generated/protocol';
 import { useConnection } from '@/composables/useConnection';
 import { pathListDef } from '@/utils/const';
 
-import { ICON_NAMES, CardButton, CardDate, CardDimmer, CardInfo, CardInput, CardList, ItemEdit, VDragDrop } from 'vuesp-components/components';
+import { ICON_NAMES, ItemEdit, VIcon, VDragDrop } from 'vuesp-components/components';
 
 import { useLocale } from '@/composables/useLocale';
 
-import CardChart from '@/components/dashboard/CardChart.vue';
 import VIcons from '@/components/ui/icons/VIcons.vue';
+import { DASHBOARD_CARDS, DASHBOARD_CARD_TYPES } from '@/generated/dashboardCards';
+import { localIconNames } from '@/icons';
 
 const { $t } = useLocale();
 
@@ -81,32 +80,28 @@ const { dashboard, main, onSend } = useConnection((send) => {
 
 const dialogItem = ref(false);
 const item: Ref<IDashboardItem | null> = ref(null);
+const editingId = ref<string | null>(null);
 
-const getComponent = ({ type = 'info' }) => {
-  if (type === 'date') return CardDate;
-  if (type === 'button') return CardButton;
-  if (type === 'dimmer') return CardDimmer;
-  if (type === 'input') return CardInput;
-  if (type === 'info') return CardInfo;
-  if (type === 'list') return CardList;
-  if (type === 'chart') return CardChart;
-  return ``;
-};
+const getComponent = ({ type = 'info' }: IDashboardItem) =>
+  DASHBOARD_CARDS[type as keyof typeof DASHBOARD_CARDS] ?? null;
 
 const onUpdate = () => {
   onSend(KEY.BUFFER);
 };
 
-const onButton = (key: string, item: IDashboardItem) => {
-  if (key === 'add') dashboard.value.push(item);
-  if (key === 'save') dashboard.value = dashboard.value.map((i) => (i.id === item.id ? item : i));
-  if (key === 'remove') dashboard.value = dashboard.value.filter((i) => i.id !== item.id);
+const onButton = (key: string, nextItem: IDashboardItem) => {
+  const targetId = editingId.value ?? nextItem.id;
+  if (key === 'add') dashboard.value.push(nextItem);
+  if (key === 'save') dashboard.value = dashboard.value.map((i) => (i.id === targetId ? nextItem : i));
+  if (key === 'remove') dashboard.value = dashboard.value.filter((i) => i.id !== targetId);
+  editingId.value = null;
   dialogItem.value = false;
 };
 
 const onClone = (item: IDashboardItem) => {
-  item.id = `${item.id}.${randomString()}`;
-  dashboard.value.push(item);
+  const copy = clone(item) as IDashboardItem;
+  copy.id = `${item.id}.${randomString()}`;
+  dashboard.value.push(copy);
   dialogItem.value = false;
 };
 
@@ -119,6 +114,7 @@ const listMenu: IListItem<number>[] = [
 
 const onCreate = () => {
   item.value = null;
+  editingId.value = null;
   dialogItem.value = true;
 };
 const onRestore = async () => {
@@ -145,52 +141,36 @@ const onMenu = ({ value }: IListItem<number>) => {
 };
 
 const onDialog = (data: IDashboardItem) => {
-  console.log(data);
-
   item.value = data;
+  editingId.value = data.id;
   dialogItem.value = true;
 };
 
 const scope = { CMD, KEY, PORT };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const messageKeys: Record<string, string> = {
-  device: 'DEVICE',
-  ports: 'PORT',
-  info: 'INFO',
-  dallas: 'DALLAS',
-  discovery: 'DISCOVERY',
-  settings: 'SETTINGS',
-  buffer: 'BUFFER',
-  progress: 'PROGRESS',
-  message: 'MESSAGE',
-  slots: 'MESSAGE',
-};
-
-const commandKey = (item: IDashboardItem, entry: Record<string, unknown>) => {
-  if (typeof entry.key === 'string' || typeof entry.key === 'number') return entry.key;
-  const root = (item.args?.[0] ?? '').split('.')[0]?.toLowerCase() ?? '';
-  return messageKeys[root] ?? (root ? root.toUpperCase() : '');
-};
-
 const getState = (item: IDashboardItem) => getStateItem(item, main.value, scope);
 
-const setState = (item: IDashboardItem, value: unknown) => {
-  const result = setStateItem(item, value, main.value, scope);
-  const list = Array.isArray(result) ? result : [result];
+const isDeviceCommand = (value: unknown): value is { key: TMessage['key'] | number } & Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const key = (value as Record<string, unknown>).key;
+  if (typeof key === 'string') return key in KEY;
+  if (typeof key === 'number') return (Object.values(KEY) as number[]).includes(key);
+  return false;
+};
 
-  for (const entry of list) {
-    if (!isRecord(entry)) continue;
-    const key = commandKey(item, entry);
-    if (key) onSend(key as keyof typeof KEY | number, entry);
+const setState = (item: IDashboardItem, value: unknown) => {
+  const data = setStateItem(item, value, main.value, scope);
+  const commands = Array.isArray(data) ? data : [data];
+
+  for (const command of commands) {
+    if (!isDeviceCommand(command)) continue;
+    onSend(command.key, command as unknown as TMessage['object']);
   }
 };
 
-const icons = [...ICON_NAMES];
+const icons = [...ICON_NAMES, ...localIconNames];
 
-const cards = [...(dashboardCards || []), 'chart'];
+const cards = DASHBOARD_CARD_TYPES;
 
 const listIcons: IListItem<string>[] = icons.map((item, i) => ({ id: ++i, name: item, value: item }));
 const listDashboard: IListItem<string>[] = cards.map((item, i) => ({ id: ++i, name: item, value: item }));
