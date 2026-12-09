@@ -20,6 +20,7 @@
     "anenji",
     "vuesp"
   ],
+  "preset": "bms",
   "firmware": {
     "version": "6.8.1",
     "board": "esp32-c3-devkitm-1"
@@ -28,10 +29,5 @@
     "docs": "https://github.com/bondrogeen/vuesp.shinwa-bms/blob/HEAD/DOCS.md"
   },
   "license": "MIT",
-  "template": {
-    "source": "github:bondrogeen/vuesp",
-    "ref": "master",
-    "commit": "ffe5e3cca22b25a37b724a2ba5530c8606a80906"
-  },
-  "preset": "bms"
+  "ownerVerify": "vuesp-verify-ddfed51335224775bce02d3e76bc5fed"
 }
