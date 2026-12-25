@@ -6,7 +6,8 @@
 
 #include "../const/index.h"
 
-#define SETTINGS_VERSION 1235
+#define SETTINGS_VERSION 1236
+#define SETTINGS_VERSION_LEGACY 1235
 
 void initEEprom();
 bool saveSettings(Settings& settings);

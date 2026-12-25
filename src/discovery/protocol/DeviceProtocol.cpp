@@ -28,7 +28,53 @@ void writeU32LE(uint8_t* data, uint32_t value) {
   data[2] = (uint8_t)((value >> 16) & 0xff);
   data[3] = (uint8_t)((value >> 24) & 0xff);
 }
+
+uint32_t readU32BE(const uint8_t* data) {
+  return ((uint32_t)data[0] << 24) | ((uint32_t)data[1] << 16) |
+         ((uint32_t)data[2] << 8) | data[3];
+}
+
+bool isValidDeviceId(uint32_t id) { return id != 0 && id != BROADCAST_ADDRESS; }
+
+bool isKnownAnnounceKind(uint8_t kind) {
+  return kind == ANNOUNCE_KIND_VUESP_ESP || kind == ANNOUNCE_KIND_VUESP_ANDROID;
+}
 }  // namespace
+
+bool encodeAnnouncePacket(uint8_t* out, size_t outLength, uint32_t deviceId,
+                          uint8_t kind, uint16_t httpPort) {
+  if (!out || outLength < ANNOUNCE_PACKET_SIZE) return false;
+  if (!isValidDeviceId(deviceId)) return false;
+  if (!isKnownAnnounceKind(kind)) return false;
+  if (httpPort == 0) return false;
+
+  out[0] = ANNOUNCE_PACKET_TYPE;
+  out[1] = (uint8_t)((deviceId >> 24) & 0xff);
+  out[2] = (uint8_t)((deviceId >> 16) & 0xff);
+  out[3] = (uint8_t)((deviceId >> 8) & 0xff);
+  out[4] = (uint8_t)(deviceId & 0xff);
+  out[5] = kind;
+  out[6] = (uint8_t)((httpPort >> 8) & 0xff);
+  out[7] = (uint8_t)(httpPort & 0xff);
+  return true;
+}
+
+bool decodeAnnouncePacket(const uint8_t* data, size_t length, AnnouncePacket& out) {
+  if (!data || length != ANNOUNCE_PACKET_SIZE) return false;
+  if (data[0] != ANNOUNCE_PACKET_TYPE) return false;
+
+  const uint32_t deviceId = readU32BE(data + 1);
+  if (!isValidDeviceId(deviceId)) return false;
+  if (!isKnownAnnounceKind(data[5])) return false;
+
+  const uint16_t httpPort = ((uint16_t)data[6] << 8) | data[7];
+  if (httpPort == 0) return false;
+
+  out.deviceId = deviceId;
+  out.kind = data[5];
+  out.httpPort = httpPort;
+  return true;
+}
 
 OutgoingPacket DeviceProtocol::preparePacket(uint32_t targetId, PacketType type,
                                              const uint8_t* payload, size_t payloadLength) {
@@ -66,8 +112,17 @@ OutgoingPacket DeviceProtocol::preparePacket(uint32_t targetId, PacketType type,
 
 bool DeviceProtocol::sendAnnounce() {
   if (!_initialized || !_sendCallback) return false;
-  const OutgoingPacket packet = preparePacket(0, PacketType::BINARY, nullptr, 0);
-  return packet.data && packet.length ? _sendCallback(packet) : false;
+  if (!encodeAnnouncePacket(_txBuffer, PACKET_BUFFER_SIZE, _myId,
+                            ANNOUNCE_KIND_VUESP_ESP, ANNOUNCE_HTTP_PORT)) {
+    return false;
+  }
+
+  OutgoingPacket packet;
+  packet.data = _txBuffer;
+  packet.length = ANNOUNCE_PACKET_SIZE;
+  packet.targetAddress = BROADCAST_ADDRESS;
+  packet.type = static_cast<PacketType>(ANNOUNCE_PACKET_TYPE);
+  return _sendCallback(packet);
 }
 
 bool DeviceProtocol::sendText(uint32_t peerId, const String& text) {
@@ -114,17 +169,7 @@ bool DeviceProtocol::sendUser(uint32_t peerId, PacketType type,
   return _sendCallback(packet);
 }
 
-void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* data, size_t length) {
-  if (!_initialized) return;
-  if (length < PACKET_HEADER_SIZE) return;
-
-  PacketType type = static_cast<PacketType>(data[0]);
-  uint32_t senderId = ((uint32_t)data[1] << 24) | ((uint32_t)data[2] << 16) |
-                      ((uint32_t)data[3] << 8) | data[4];
-
-  const uint8_t* payload = data + PACKET_HEADER_SIZE;
-  size_t payloadLength = length - PACKET_HEADER_SIZE;
-
+PeerInfo* DeviceProtocol::touchPeer(uint32_t senderId, uint32_t senderAddress) {
   PeerInfo* peer = findPeer(senderId);
   if (!peer) {
     if (_peerCount >= MAX_PEERS) {
@@ -148,6 +193,35 @@ void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* d
     peer->lastSeen = millis();
     peer->status = 1;
   }
+  return peer;
+}
+
+void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* data, size_t length) {
+  if (!_initialized || !data || length == 0) return;
+
+  // Fixed-layout announce packet. Validate it before touching the peer table
+  // or generic payload callbacks, and ignore malformed packets silently.
+  if (data[0] == ANNOUNCE_PACKET_TYPE) {
+    AnnouncePacket announce;
+    if (!decodeAnnouncePacket(data, length, announce)) return;
+    touchPeer(announce.deviceId, senderAddress);
+    return;
+  }
+
+  if (length < PACKET_HEADER_SIZE) return;
+
+  PacketType type = static_cast<PacketType>(data[0]);
+  uint32_t senderId = ((uint32_t)data[1] << 24) | ((uint32_t)data[2] << 16) |
+                      ((uint32_t)data[3] << 8) | data[4];
+
+  const uint8_t* payload = data + PACKET_HEADER_SIZE;
+  size_t payloadLength = length - PACKET_HEADER_SIZE;
+
+  // The old announce was BINARY with an empty payload. It is no longer an
+  // announce, while BINARY packets with actual payload keep working.
+  if (type == PacketType::BINARY && payloadLength == 0) return;
+
+  touchPeer(senderId, senderAddress);
 
   if (isUserPacket(type)) {
     if (payloadLength < 4) return;
@@ -158,8 +232,6 @@ void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* d
     }
     return;
   }
-
-  if (type == PacketType::BINARY && payloadLength == 0) return;
 
   if (type == PacketType::TEXT && _textReceivedCallback) {
     String text;

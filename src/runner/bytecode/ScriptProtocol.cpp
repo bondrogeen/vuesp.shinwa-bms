@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../../const/protocol.h"
+#include "../protocol.h"
 #include "../../webserver/webserver.h"
 #include "./BytecodeService.h"
 

@@ -9,7 +9,7 @@
   {
     "label": "udp",
     "type": "event",
-    "detail": "UDP packet from a peer<br>$e0=peer:number<br>$e1=type:number (0 text, 1 int, 2 uint, 3 float, 4 bytes)<br>$e2=size:number"
+    "detail": "UDP packet from a peer<br>peer:number<br>type:number (0 text, 1 int, 2 uint, 3 float, 4 bytes)<br>size:number"
   },
   {
     "label": "ds",

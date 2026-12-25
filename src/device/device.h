@@ -1,13 +1,10 @@
 #ifndef DEVICE_H
 #define DEVICE_H
 
-#include <Wire.h>
-
 #include "../libs/UnixTime.h"
-#include "./gpio/gpio.h"
+#include "../gpio/gpio.h"
 
 extern Device device;
-
 
 void setupDevice();
 void setupFirstDevice();

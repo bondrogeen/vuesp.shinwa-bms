@@ -2,11 +2,13 @@
 
 #include "./init/init.h"
 
+#include "../utils/log.h"
+
 void initFS() {
   if (!LittleFS.begin()) {
     if (LittleFS.format()) {
 #if VUESP_LOG_LEVEL >= 1
-      Serial.println(F("Filesystem formatted!"));
+      VUESP_LOGLN(1, F("Filesystem formatted!"));
 #endif
       LittleFS.begin();
     }
@@ -17,15 +19,8 @@ void initFS() {
 }
 
 void getInfo(Info* infoFS) {
-#if defined(ESP8266)
-  FSInfo fs_info;
-  LittleFS.info(fs_info);
-  infoFS->totalBytes = fs_info.totalBytes;
-  infoFS->usedBytes = fs_info.usedBytes;
-#elif defined(ESP32)
   infoFS->totalBytes = LittleFS.totalBytes();
   infoFS->usedBytes = LittleFS.usedBytes();
-#endif
   updateEthernetInfo(infoFS);
   return;
 }

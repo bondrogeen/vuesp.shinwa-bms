@@ -10,26 +10,17 @@
 #include "./gpio/gpio.h"
 #include "./bms/bms.h"
 #include "./init/init.h"
-#if VUESP_SERIAL
-#include "./serial/serial.h"
-#endif
 #if VUESP_SCRIPT
 #include "./runner/bytecode/BytecodeService.h"
 #include "./runner/bytecode/ScriptProtocol.h"
 #include "./runner/runner.h"
 #endif
-#if VUESP_MODBUS
-#include "./modbus/modbus.h"
-#endif
 #include "./setup/serialSetup.h"
 #include "./tasks/tasks.h"
+#include "./utils/log.h"
 #include "./webserver/webserver.h"
 
-#if defined(ESP8266)
-uint32_t id = ESP.getChipId();
-#elif defined(ESP32)
 uint32_t id = (uint32_t)(ESP.getEfuseMac() >> 24);
-#endif
 
 uint32_t now;
 uint32_t lastTimeMain;
@@ -50,9 +41,6 @@ void setupFirst() {
   configStore.begin();
   setupFirstDevice();
   setupFirstGPIO();
-#if VUESP_MODBUS
-  setupFirstModbus();
-#endif
 }
 
 void setupDelay() {
@@ -68,12 +56,6 @@ void setupDelay() {
   setupGPIO();
   setupDevice();
   setupBms();
-#if VUESP_MODBUS
-  setupModbus();
-#endif
-#if VUESP_SERIAL
-  setupSerial();
-#endif
   setupServer();
 #if VUESP_DISCOVERY
   setupDiscovery();
@@ -107,12 +89,6 @@ void loop() {
     loopGPIO(now);
     loopDevice(now);
     loopBms(now);
-#if VUESP_MODBUS
-    loopModbus(now);
-#endif
-#if VUESP_SERIAL
-    loopSerial(now);
-#endif
     loopWiFi(now);
 #if VUESP_SCRIPT
     bytecodeService.loop(now);
@@ -125,7 +101,7 @@ void loop() {
     const TConfigStatus status = configStore.flush();
     if (status != TConfigStatus::Ok && status != TConfigStatus::Deferred) {
 #if VUESP_LOG_LEVEL >= 1
-      Serial.printf("[config] flush: %d\n", (int)status);
+      VUESP_LOG(1, "[config] flush: %d\n", (int)status);
 #endif
     }
   }

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. V6.8.2) — leave empty to use pushed tag'
+        description: 'Release tag (e.g. 7.0.1) — leave empty to use pushed tag'
         required: false
         default: ''
 
@@ -29,21 +29,42 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 24
           cache: "npm"
           cache-dependency-path: "./vue/package-lock.json"
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Config check
+        run: npm run config:check
+
+      - name: Board pins check
+        run: npm run board-pins:check
+
+      - name: Script manifest check
+        run: npm run manifest:check
+
+      - name: Default scripts check
+        run: npm run default-scripts:check
+
       - name: Data schema check
         run: npm run data-schema:check
+
+      - name: Protocol check
+        run: npm run protocol:check
+
+      - name: Bytecode fixtures check
+        run: npm run bytecode:check
 
       - name: Type check
         run: npm run typecheck
 
       - name: Lint
         run: npm run lint
+
+      - name: Script compiler tests
+        run: npm run test:script
 
       - name: Build web
         run: npm run build-web
@@ -56,7 +77,7 @@ jobs:
           retention-days: 1
 
   backend:
-    name: Backend - PlatformIO (${{ matrix.env }})
+    name: Backend - PlatformIO (esp32-c3-devkitm-1)
     runs-on: ubuntu-latest
     needs: frontend
     env:
@@ -65,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env:
+        platform:
           - esp32-c3-devkitm-1
 
     steps:
@@ -107,28 +128,28 @@ jobs:
           path: data/www
 
       - name: List data folder
-        run: ls -la data/www/ && ls -la data/www/assets/ || true
+        run: ls -la data/www/
 
-      - name: Build firmware for ${{ matrix.env }}
-        run: pio run -e ${{ matrix.env }}
+      - name: Build firmware for ${{ matrix.platform }}
+        run: pio run -e ${{ matrix.platform }}
 
-      - name: Build filesystem for ${{ matrix.env }}
-        run: pio run -e ${{ matrix.env }} -t buildfs
+      - name: Build filesystem for ${{ matrix.platform }}
+        run: pio run -e ${{ matrix.platform }} -t buildfs
 
       - name: Rename firmware files
         run: |
-          cp build/${{ matrix.env }}/firmware.bin ${{ matrix.env }}_firmware.bin
-          if [ -f build/${{ matrix.env }}/littlefs.bin ]; then
-            cp build/${{ matrix.env }}/littlefs.bin ${{ matrix.env }}_littlefs.bin
+          cp build/${{ matrix.platform }}/firmware.bin ${{ matrix.platform }}_firmware.bin
+          if [ -f build/${{ matrix.platform }}/littlefs.bin ]; then
+            cp build/${{ matrix.platform }}/littlefs.bin ${{ matrix.platform }}_littlefs.bin
           fi
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ matrix.env }}
+          name: firmware-${{ matrix.platform }}
           path: |
-            ${{ matrix.env }}_firmware.bin
-            ${{ matrix.env }}_littlefs.bin
+            ${{ matrix.platform }}_firmware.bin
+            ${{ matrix.platform }}_littlefs.bin
           if-no-files-found: warn
           retention-days: 30
 
@@ -147,40 +168,10 @@ jobs:
         run: sudo apt-get install -y g++ clang
 
       - name: Build tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_bytecode test_bytecode.cpp arduino_stub.cpp
-          ../runner/bytecode/BytecodeFormat.cpp
-          ../runner/bytecode/BytecodeInstruction.cpp
-          ../runner/bytecode/BytecodeVerifier.cpp
-          ../runner/bytecode/BytecodeVM.cpp
+        run: make -C src/tests CXX=${{ matrix.compiler }} all
 
       - name: Run tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_bytecode
-
-      - name: Build pack tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_bytecode_pack test_bytecode_pack.cpp
-          ../runner/bytecode/BytecodeFormat.cpp
-          ../runner/bytecode/BytecodePack.cpp
-
-      - name: Run pack tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_bytecode_pack
-
-      - name: Build data registry tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_data test_data.cpp ../data/DataRegistry.cpp
-
-      - name: Run data registry tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_data
+        run: make -C src/tests CXX=${{ matrix.compiler }} run
 
   script-compiler:
     name: Script Compiler - TS Tests
@@ -209,9 +200,7 @@ jobs:
         run: npm --prefix vue run default-scripts:check
 
       - name: Check bytecode fixtures are up to date
-        run: |
-          node scripts/generators/bytecode-vectors.mjs
-          git diff --exit-code src/tests/fixtures/bytecode_vectors.h
+        run: node scripts/generators/bytecode-vectors.mjs --check
 
   release:
     name: Release firmware
@@ -235,12 +224,11 @@ jobs:
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "version=$TAG" >> $GITHUB_OUTPUT
 
-      - name: Download firmware artifacts
+      - name: Download esp32-c3 firmware
         uses: actions/download-artifact@v4
         with:
-          pattern: firmware-*
+          name: firmware-esp32-c3-devkitm-1
           path: release
-          merge-multiple: true
 
       - name: Create firmware.json
         run: |

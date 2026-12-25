@@ -19,7 +19,7 @@
 
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const requireFromWeb = createRequire(new URL('../../vue/package.json', import.meta.url));
@@ -39,7 +39,12 @@ const BOARDS = {
   esp32: { id: 2, label: 'ESP32' },
   pico32: { id: 2, label: 'ESP32 Pico32' },
   'esp32-c3-devkitm-1': { id: 2, label: 'ESP32-C3' },
+  'esp32-s3': { id: 2, label: 'ESP32-S3' },
 };
+
+const isReservedPin = (boardName, pin) =>
+  boardName === 'esp32-s3' &&
+  (pin === 19 || pin === 20 || (pin >= 22 && pin <= 37) || pin === 43 || pin === 44);
 
 const PROFILES = {
   basic: { maxCodeBytes: 256, cacheSlots: 12 },
@@ -47,16 +52,18 @@ const PROFILES = {
   pro: { maxCodeBytes: 1024, cacheSlots: 3 },
 };
 
-const PAGES = ['gpio', 'settings', 'storage'];
-const DASHBOARD_CARDS = ['button', 'date', 'dimmer', 'info', 'input', 'list', 'chart'];
+const PAGES = ['gpio', 'settings', 'storage', 'usb'];
+const DASHBOARD_CARDS = ['button', 'date', 'dimmer', 'info', 'input', 'list', 'chart', 'palette'];
 const FUNCTION_RETURNS = ['int', 'uint', 'float', 'string', 'array', 'none', 'any'];
 
 const SERVICE_PAGE_COMPONENTS = {
   settings: { name: 'ServiceSettings', from: '@/components/service/ServiceSettings.vue' },
   storage: { name: 'ServiceStorage', from: '@/components/service/ServiceStorage.vue' },
   gpio: { name: 'ServiceGPIO', from: '@/components/service/ServiceGPIO.vue' },
+  i2c: { name: 'ServiceI2c', from: '@/components/service/ServiceI2c.vue', requires: 'i2c' },
   modbus: { name: 'ServiceModbus', from: '@/components/service/ServiceModbus.vue', requires: 'modbus' },
   serial: { name: 'ServiceSerial', from: '@/components/service/ServiceSerial.vue', requires: 'serial' },
+  usb: { name: 'ServiceUsb', from: '@/components/service/ServiceUsb.vue', requires: 'usb' },
 };
 
 const DASHBOARD_COMPONENTS = {
@@ -67,6 +74,7 @@ const DASHBOARD_COMPONENTS = {
   input: { name: 'CardInput', from: 'vuesp-components/components' },
   list: { name: 'CardList', from: 'vuesp-components/components' },
   chart: { name: 'CardChart', from: '@/components/dashboard/CardChart.vue', default: true },
+  palette: { name: 'CardPalette', from: 'vuesp-components/components' },
 };
 
 const PIN_MODES = {
@@ -149,6 +157,25 @@ const loadModules = () => {
         fail(`config/modules/${file}: firmware.srcFilter.exclude must be an array of strings`);
       }
     }
+    if (module.firmware?.protocol !== undefined) {
+      const protocol = module.firmware.protocol;
+      if (!protocol || typeof protocol !== 'object' || Array.isArray(protocol)) {
+        fail(`config/modules/${file}: firmware.protocol must be an object`);
+      } else {
+        if (typeof protocol.file !== 'string' || protocol.file.length === 0) {
+          fail(`config/modules/${file}: firmware.protocol.file is required`);
+        } else if (!protocol.file.startsWith('src/')) {
+          fail(`config/modules/${file}: firmware.protocol.file must start with "src/" (got "${protocol.file}")`);
+        } else if (!existsSync(join(root, protocol.file))) {
+          fail(`config/modules/${file}: firmware.protocol.file "${protocol.file}" does not exist`);
+        }
+        if (!Array.isArray(protocol.structs) || protocol.structs.length === 0) {
+          fail(`config/modules/${file}: firmware.protocol.structs must be a non-empty array`);
+        } else if (protocol.structs.some((item) => typeof item !== 'string' || item.length === 0)) {
+          fail(`config/modules/${file}: firmware.protocol.structs must be an array of non-empty strings`);
+        }
+      }
+    }
     if (module.web?.pages !== undefined && !Array.isArray(module.web.pages)) {
       fail(`config/modules/${file}: web.pages must be an array`);
     }
@@ -163,6 +190,19 @@ const loadModules = () => {
     }
     if (result[module.id]) fail(`config/modules/${file}: duplicate module id "${module.id}"`);
     result[module.id] = module;
+  }
+  const structOwners = {};
+  for (const [id, module] of Object.entries(result)) {
+    const structs = module.firmware?.protocol?.structs;
+    if (!Array.isArray(structs)) continue;
+    for (const name of structs) {
+      if (typeof name !== 'string' || name.length === 0) continue;
+      if (structOwners[name] !== undefined) {
+        fail(`config/modules: protocol struct "${name}" is declared by both "${structOwners[name]}" and "${id}"`);
+      } else {
+        structOwners[name] = id;
+      }
+    }
   }
   return result;
 };
@@ -316,17 +356,24 @@ const project = {
   firmwareMajor: firmwareVersion[0],
   firmwareMinor: firmwareVersion[1],
   firmwarePatch: firmwareVersion[2],
-  deviceName: optionalString(rawProject.deviceName, 'vuesp.', 'project.deviceName'),
+  deviceName: optionalString(rawProject.deviceName, 'vuesp.device', 'project.deviceName'),
 };
 
 const rawFeatures = config.features ?? {};
 const features = {};
-for (const key of Object.keys(rawFeatures)) {
-  if (!MODULES[key]) fail(`features.${key}: unknown feature`);
-}
 for (const id of FEATURES) {
   const module = MODULES[id];
   features[id] = boolean(rawFeatures[id], module.default === true, `features.${id}`);
+}
+// A project may keep explicitly disabled feature flags for modules that were
+// removed from config/modules to keep the firmware clean for its MCU.
+for (const key of Object.keys(rawFeatures)) {
+  if (MODULES[key]) continue;
+  if (rawFeatures[key] === false) {
+    features[key] = false;
+    continue;
+  }
+  fail(`features.${key}: unknown feature`);
 }
 
 for (const id of FEATURES) {
@@ -363,6 +410,55 @@ for (const id of FEATURES) {
   if (hasScript && !hasExamples) {
     console.warn(`[config] warning: module "${id}" exposes script features but has no examples`);
   }
+}
+
+const rawStorage = config.storage ?? {};
+const storage = {
+  fs: boolean(rawStorage.fs, true, 'storage.fs'),
+  sd: { enabled: false, bus: 'spi', cs: 0, clk: 0, cmd: 0, d0: 0, frequency: 4000 },
+};
+if (!features.storage && rawStorage.sd?.enabled === true) {
+  fail('storage.sd.enabled requires features.storage: true');
+}
+if (features.storage) {
+  const rawSd = rawStorage.sd ?? {};
+  storage.sd.enabled = boolean(rawSd.enabled, false, 'storage.sd.enabled');
+  if (storage.sd.enabled) {
+    const bus = optionalString(rawSd.bus, 'spi', 'storage.sd.bus');
+    if (!['spi', 'mmc'].includes(bus)) fail('storage.sd.bus: expected "spi" or "mmc"');
+    storage.sd.bus = bus;
+
+    if (bus === 'spi') {
+      storage.sd.cs = integer(rawSd.cs, 0, 'storage.sd.cs', 0, 48);
+      if (isReservedPin(project.board, storage.sd.cs)) {
+        fail(`storage.sd.cs: GPIO ${storage.sd.cs} is reserved on ${project.board}`);
+      }
+    } else {
+      if (
+        project.board !== 'esp32' &&
+        project.board !== 'pico32' &&
+        project.board !== 'esp32-c3-devkitm-1' &&
+        project.board !== 'esp32-s3'
+      ) {
+        fail('storage.sd.bus: "mmc" is supported only on ESP32 boards');
+      }
+      for (const pin of ['clk', 'cmd', 'd0']) {
+        if (rawSd[pin] === undefined) fail(`storage.sd.${pin} is required when storage.sd.bus is "mmc"`);
+      }
+      storage.sd.clk = integer(rawSd.clk, 0, 'storage.sd.clk', 0, 48);
+      storage.sd.cmd = integer(rawSd.cmd, 0, 'storage.sd.cmd', 0, 48);
+      storage.sd.d0 = integer(rawSd.d0, 0, 'storage.sd.d0', 0, 48);
+      storage.sd.frequency = integer(rawSd.frequency, 4000, 'storage.sd.frequency', 400, 40000);
+      for (const pin of ['clk', 'cmd', 'd0']) {
+        if (isReservedPin(project.board, storage.sd[pin])) {
+          fail(`storage.sd.${pin}: GPIO ${storage.sd[pin]} is reserved on ${project.board}`);
+        }
+      }
+    }
+  }
+}
+if (features.storage && !storage.fs && !storage.sd.enabled) {
+  fail('storage: enable storage.fs or storage.sd.enabled when features.storage is on');
 }
 
 const rawNetwork = config.network ?? {};
@@ -437,7 +533,30 @@ if (features.serial) {
   const tx = integer(rawSerialHw.tx, null, 'hardware.serial.tx', 0, 48);
   if (rx === null) fail('hardware.serial.rx is required when features.serial is enabled');
   if (tx === null) fail('hardware.serial.tx is required when features.serial is enabled');
+  if (rx !== null && isReservedPin(project.board, rx)) {
+    fail(`hardware.serial.rx: GPIO ${rx} is reserved on ${project.board}`);
+  }
+  if (tx !== null && isReservedPin(project.board, tx)) {
+    fail(`hardware.serial.tx: GPIO ${tx} is reserved on ${project.board}`);
+  }
   hardwareSerial = { rx: rx ?? 0, tx: tx ?? 0 };
+}
+
+const rawUsb = config.usb ?? {};
+const rawUsbUart = rawUsb.uartBridge ?? {};
+const usb = {
+  uartBridge: {
+    tx: integer(rawUsbUart.tx, 17, 'usb.uartBridge.tx', 0, 48),
+    rx: integer(rawUsbUart.rx, 18, 'usb.uartBridge.rx', 0, 48),
+    en: integer(rawUsbUart.en, 4, 'usb.uartBridge.en', 0, 48),
+    boot: integer(rawUsbUart.boot, 5, 'usb.uartBridge.boot', 0, 48),
+  },
+};
+for (const pin of ['tx', 'rx', 'en', 'boot']) {
+  const gpio = usb.uartBridge[pin];
+  if (isReservedPin(project.board, gpio)) {
+    fail(`usb.uartBridge.${pin}: GPIO ${gpio} is reserved on ${project.board}`);
+  }
 }
 
 const rawPins = Array.isArray(config.hardware?.pins) ? config.hardware.pins : [];
@@ -448,8 +567,17 @@ const pins = rawPins.map((pin, index) => {
     return null;
   }
   const gpio = integer(pin.gpio, null, `${label}.gpio`, 0, 48);
+  if (gpio !== null && isReservedPin(project.board, gpio)) {
+    fail(`${label}.gpio: GPIO ${gpio} is reserved on ${project.board}`);
+  }
   const mode = pin.mode;
   if (!PIN_MODES[mode]) fail(`${label}.mode: expected one of ${Object.keys(PIN_MODES).join(', ')}`);
+  if (mode === 'dac' && project.board !== 'esp32' && project.board !== 'pico32') {
+    fail(`${label}.mode: "dac" is not supported on board "${project.board}"`);
+  }
+  if (project.board === 'esp32-s3' && mode === 'adc' && gpio !== null && (gpio < 1 || gpio > 18)) {
+    fail(`${label}.gpio: GPIO ${gpio} is not an ADC pin on esp32-s3`);
+  }
   const interrupt = pin.interrupt ?? 'off';
   if (!PIN_INTERRUPTS[interrupt]) fail(`${label}.interrupt: expected one of ${Object.keys(PIN_INTERRUPTS).join(', ')}`);
   return {
@@ -637,11 +765,13 @@ const addMenu = (item) => {
 if (menuAuto) {
   addMenu({ name: 'menu.home', icon: 'home', path: '/' });
   if (features.dashboard) addMenu({ name: 'menu.dashboard', icon: 'dashboard', path: '/dashboard/' });
-  if (features.script) addMenu({ name: 'menu.script', icon: 'script', path: '/script/' });
   if (pages.settings) addMenu({ name: 'menu.settings', icon: 'settings', path: '/device/settings/' });
   if (pages.storage) addMenu({ name: 'menu.fs', icon: 'storage', path: '/device/storage/' });
+  if (features.script) addMenu({ name: 'menu.script', icon: 'script', path: '/script/' });
   if (pages.gpio) addMenu({ name: 'GPIO', icon: 'gpio', path: '/device/gpio/' });
+  if (features.i2c) addMenu({ name: 'I2C', icon: 'socket', path: '/device/i2c/' });
   if (features.serial) addMenu({ name: 'SERIAL', icon: 'plug', path: '/device/serial/' });
+  if (features.usb) addMenu({ name: 'menu.usb', icon: 'plug', path: '/device/usb/' });
 }
 for (const item of extraMenu) addMenu(item);
 
@@ -653,7 +783,7 @@ const web = {
 };
 
 const enabledServicePages = Object.entries(SERVICE_PAGE_COMPONENTS).filter(([id, meta]) => {
-  if (meta.requires) return features[meta.requires];
+  if (meta.requires && !features[meta.requires]) return false;
   return pages[id] !== false;
 });
 
@@ -671,6 +801,56 @@ if (errors.length > 0) {
 // Renderers
 // ---------------------------------------------------------------------------
 
+const featureMacros = Object.keys(features).map((id) => {
+  const macro = `VUESP_${id.toUpperCase().replace(/-/g, '_')}`;
+  return `#ifndef ${macro}\n#define ${macro} ${features[id] ? 1 : 0}\n#endif`;
+}).join('\n');
+
+const storageMacros = [
+  `#ifndef VUESP_STORAGE_FS`,
+  `#define VUESP_STORAGE_FS ${storage.fs ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_STORAGE_SD`,
+  `#define VUESP_STORAGE_SD ${storage.sd.enabled ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_MMC`,
+  `#define VUESP_SD_MMC ${storage.sd.bus === 'mmc' ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CS`,
+  `#define VUESP_SD_CS ${storage.sd.cs}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CLK`,
+  `#define VUESP_SD_CLK ${storage.sd.clk}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CMD`,
+  `#define VUESP_SD_CMD ${storage.sd.cmd}`,
+  `#endif`,
+  `#ifndef VUESP_SD_D0`,
+  `#define VUESP_SD_D0 ${storage.sd.d0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_FREQ`,
+  `#define VUESP_SD_FREQ ${storage.sd.frequency}`,
+  `#endif`,
+  `#ifndef VUESP_STORAGE_SD_FORMAT`,
+  `#define VUESP_STORAGE_SD_FORMAT ${storage.sd.enabled && storage.sd.bus === 'spi' && project.board === 'esp8266' ? 1 : 0}`,
+  `#endif`,
+].join('\n');
+
+const usbMacros = [
+  `#ifndef VUESP_USB_UART_TX`,
+  `#define VUESP_USB_UART_TX ${usb.uartBridge.tx}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_RX`,
+  `#define VUESP_USB_UART_RX ${usb.uartBridge.rx}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_EN`,
+  `#define VUESP_USB_UART_EN ${usb.uartBridge.en}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_BOOT`,
+  `#define VUESP_USB_UART_BOOT ${usb.uartBridge.boot}`,
+  `#endif`,
+].join('\n');
+
 const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #define VUESP_GENERATED_CONFIG_H
 
@@ -685,24 +865,13 @@ const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #define VUESP_FIRMWARE_PATCH ${project.firmwarePatch}
 
 // Features. Build flags may override these values.
-#ifndef VUESP_SCRIPT
-#define VUESP_SCRIPT ${features.script ? 1 : 0}
-#endif
-#ifndef VUESP_MODBUS
-#define VUESP_MODBUS ${features.modbus ? 1 : 0}
-#endif
-#ifndef VUESP_SERIAL
-#define VUESP_SERIAL ${features.serial ? 1 : 0}
-#endif
-#ifndef VUESP_DISCOVERY
-#define VUESP_DISCOVERY ${features.discovery ? 1 : 0}
-#endif
-#ifndef VUESP_DASHBOARD
-#define VUESP_DASHBOARD ${features.dashboard ? 1 : 0}
-#endif
-#ifndef VUESP_ETHERNET
-#define VUESP_ETHERNET ${features.ethernet ? 1 : 0}
-#endif
+${featureMacros}
+
+// Storage sub-features (LittleFS browser and optional SD card).
+${storageMacros}
+
+// USB UART bridge pins (usb.uartBridge).
+${usbMacros}
 
 // Logging and network defaults.
 #ifndef VUESP_LOG_LEVEL
@@ -975,6 +1144,8 @@ const configSnapshot = {
     discovery: network.discovery,
   },
   logging,
+  storage,
+  usb,
   script: {
     maxCodeBytes: scriptLimits.maxCodeBytes,
     cacheSlots: scriptLimits.cacheSlots,
@@ -1013,6 +1184,7 @@ const renderTsConfig = () => `// AUTO-GENERATED from vuesp.config.yaml — do no
 export const VUESP_CONFIG = ${JSON.stringify(configSnapshot, null, 2)} as const;
 
 export const VUESP_FEATURES = VUESP_CONFIG.features;
+export const VUESP_STORAGE = VUESP_CONFIG.storage;
 export const VUESP_PAGES = VUESP_CONFIG.web.pages;
 export const VUESP_MENU = VUESP_CONFIG.web.menu;
 `;
@@ -1076,15 +1248,17 @@ const renderDashboardCards = () => {
 };
 
 const disabledPages = [];
-if (!features.script) disabledPages.push('src/pages/script/**');
-if (!features.dashboard) disabledPages.push('src/pages/dashboard/**');
+for (const id of FEATURES) {
+  if (features[id]) continue;
+  for (const page of MODULES[id]?.web?.pages ?? []) disabledPages.push(`src/pages/${page}/**`);
+}
 const renderPagesJson = () => `${JSON.stringify({ disabled: disabledPages }, null, 2)}\n`;
 
 const droppedLocaleSections = [];
-if (!features.script) droppedLocaleSections.push('script', 'scriptStudio');
-if (!features.serial) droppedLocaleSections.push('serial');
-if (!features.modbus) droppedLocaleSections.push('modbus');
-if (!features.ethernet) droppedLocaleSections.push('eth');
+for (const id of FEATURES) {
+  if (features[id]) continue;
+  for (const section of MODULES[id]?.web?.locales ?? []) droppedLocaleSections.push(section);
+}
 const renderLocaleSections = () => `${JSON.stringify({ drop: droppedLocaleSections }, null, 2)}\n`;
 
 const disabledSrcExcludes = [];
@@ -1136,9 +1310,33 @@ const renderGpioConfig = () => {
   return lines.join('\n');
 };
 
+const renderProtocolModulesHeader = () => {
+  const lines = [
+    '// AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.',
+    '// Run: node scripts/generators/config.mjs',
+    '#pragma once',
+  ];
+  for (const id of FEATURES.filter((item) => features[item]).sort()) {
+    const file = MODULES[id]?.firmware?.protocol?.file;
+    if (typeof file !== 'string' || file.length === 0) continue;
+    lines.push(`#include "${posix.relative('src/generated', file)}"`);
+  }
+  return `${lines.join('\n')}\n`;
+};
+
 const renderPlatformioIni = () => {
   const filters = ['+<*>', '-<tests/*>', ...disabledSrcExcludes.map((pattern) => `-<${pattern}>`)];
-  return `; AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.\n; Run: node scripts/generators/config.mjs\n\n[common]\nfirmware_version = '{${project.firmwareMajor}, ${project.firmwareMinor}, ${project.firmwarePatch}}'\ndevice_name = '${JSON.stringify(project.deviceName)}'\n\n[platformio]\ndefault_envs = ${project.board}\n\n[env]\nbuild_src_filter = ${filters.join(' ')}\n`;
+  const usbFlags = features.usb
+    ? { mode: 0, cdc: 0, msc: 0, dfu: 0 }
+    : { mode: 1, cdc: 1, msc: 0, dfu: 0 };
+  // PlatformIO build_unflags removes every matching CPPDEFINES entry, including
+  // a generated -DARDUINO_USB_MODE=1. With USB off the board default already
+  // provides =1, so only the OTG mode passes the define and removes the default.
+  const usbModeFlag = usbFlags.mode === 0 ? `-D ARDUINO_USB_MODE=${usbFlags.mode}` : '';
+  const usbUnflags = usbFlags.mode === 0 ? '-DARDUINO_USB_MODE=1' : '';
+  const usbUnflagsLine = usbUnflags ? `usb_unflags = ${usbUnflags}` : 'usb_unflags =';
+  const usbModeFlagLine = usbModeFlag ? `usb_mode_flag = ${usbModeFlag}` : 'usb_mode_flag =';
+  return `; AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.\n; Run: node scripts/generators/config.mjs\n\n[common]\nfirmware_version = '{${project.firmwareMajor}, ${project.firmwareMinor}, ${project.firmwarePatch}}'\ndevice_name = '${JSON.stringify(project.deviceName)}'\nusb_mode = ${usbFlags.mode}\nusb_cdc_on_boot = ${usbFlags.cdc}\nusb_msc_on_boot = ${usbFlags.msc}\nusb_dfu_on_boot = ${usbFlags.dfu}\n${usbUnflagsLine}\n${usbModeFlagLine}\n\n[platformio]\ndefault_envs = ${project.board}\n\n[env]\nbuild_src_filter = ${filters.join(' ')}\n`;
 };
 
 const renderSchema = () => {
@@ -1149,8 +1347,20 @@ const renderSchema = () => {
     : ['ru', 'en'];
 
   const featureProperties = Object.fromEntries(
-    FEATURES.map((id) => {
+    Object.keys(features).map((id) => {
       const module = MODULES[id];
+      if (!module) {
+        return [
+          id,
+          {
+            type: 'boolean',
+            const: false,
+            default: false,
+            title: id,
+            description: 'Module is not part of this project.',
+          },
+        ];
+      }
       return [
         id,
         {
@@ -1209,6 +1419,24 @@ const renderSchema = () => {
         properties: featureProperties,
         additionalProperties: false,
       },
+      usb: {
+        type: 'object',
+        title: 'USB OTG',
+        properties: {
+          uartBridge: {
+            type: 'object',
+            title: 'UART-мост',
+            properties: {
+              tx: { type: 'integer', minimum: 0, maximum: 48, default: 17, title: 'TX GPIO' },
+              rx: { type: 'integer', minimum: 0, maximum: 48, default: 18, title: 'RX GPIO' },
+              en: { type: 'integer', minimum: 0, maximum: 48, default: 4, title: 'EN GPIO' },
+              boot: { type: 'integer', minimum: 0, maximum: 48, default: 5, title: 'BOOT GPIO' },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
+      },
       hardware: {
         type: 'object',
         title: 'Железо',
@@ -1258,6 +1486,38 @@ const renderSchema = () => {
           buses: { type: 'object', additionalProperties: true },
         },
         additionalProperties: true,
+      },
+      storage: {
+        type: 'object',
+        title: 'Файловый менеджер',
+        properties: {
+          fs: {
+            type: 'boolean',
+            default: true,
+            title: 'Внутренняя память',
+            description: 'Показывать карточку LittleFS в файловом менеджере.',
+          },
+          sd: {
+            type: 'object',
+            title: 'SD-карта',
+            properties: {
+              enabled: { type: 'boolean', default: false, title: 'SD-карта' },
+              bus: {
+                enum: ['spi', 'mmc'],
+                default: 'spi',
+                enumDescriptions: ['SPI (CS + общая SPI-шина)', 'SD_MMC 1-bit (CLK/CMD/D0, только ESP32)'],
+                title: 'Шина карты',
+              },
+              cs: { type: 'integer', minimum: 0, maximum: 48, title: 'CS GPIO (SPI)' },
+              clk: { type: 'integer', minimum: 0, maximum: 48, title: 'CLK GPIO (SD_MMC)' },
+              cmd: { type: 'integer', minimum: 0, maximum: 48, title: 'CMD GPIO (SD_MMC)' },
+              d0: { type: 'integer', minimum: 0, maximum: 48, title: 'D0 GPIO (SD_MMC)' },
+              frequency: { type: 'integer', minimum: 400, maximum: 40000, default: 4000, title: 'Частота, кГц' },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
       },
       network: {
         type: 'object',
@@ -1460,6 +1720,7 @@ const resolved = {
     defaultEnv: project.board,
   },
   features,
+  usb,
   enabledModules: FEATURES.filter((id) => features[id]),
   firmware: {
     files: FEATURES.filter((id) => features[id]).flatMap((id) => MODULES[id]?.firmware?.files ?? []),
@@ -1491,6 +1752,7 @@ writeOrCheck('vue/src/generated/pages.json', renderPagesJson());
 writeOrCheck('vue/src/generated/localeSections.json', renderLocaleSections());
 writeOrCheck('vue/src/generated/dashboardTypes.json', `${JSON.stringify({ types: dashboardCards }, null, 2)}\n`);
 writeOrCheck('src/generated/gpioConfig.h', renderGpioConfig());
+writeOrCheck('src/generated/protocol.modules.h', renderProtocolModulesHeader());
 writeOrCheck('platformio.generated.ini', renderPlatformioIni());
 writeOrCheck('config/project.resolved.json', `${JSON.stringify(resolved, null, 2)}\n`);
 writeOrCheck('config/modules.generated.json', `${JSON.stringify({

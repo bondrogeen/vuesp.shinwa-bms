@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { configureScriptCore } from 'vuesp-components/script/core';
 import { DEFAULT_MANIFEST } from './types.ts';
 import type { CapabilityManifest } from './types.ts';
 import { computeErrorRanges, getCompletions, highlightBytecode, normalizeSuggestionInsert } from './editor.ts';
 import type { ISuggestion } from 'vuesp-components/types';
+
+configureScriptCore({ manifest: DEFAULT_MANIFEST });
 
 const manifest = DEFAULT_MANIFEST;
 
@@ -69,6 +72,12 @@ test('slot prefix suggests slots and data vars', () => {
   assert.ok(labels('$info.').includes('$info.freeHeap'));
 });
 
+test('event slots are not suggested', () => {
+  const items = labels('$', 1, true);
+  assert.ok(!items.some((label) => label.startsWith('$e')));
+  assert.ok(!items.includes('$e0'));
+});
+
 test('completion uses the whole word under the caret', () => {
   const source = 'log';
   const result = getCompletions(source, 1, manifest, scripts);
@@ -95,6 +104,16 @@ test('device fields are suggested as data paths', () => {
   assert.ok(items.includes('$device.analog'));
   assert.ok(items.includes('$device.message'));
   assert.ok(items.includes('$device.now'));
+});
+
+test('shared vars fields are suggested as data paths', () => {
+  const items = labels('$vars.');
+  assert.ok(items.includes('$vars.u0'));
+  assert.ok(items.includes('$vars.u9'));
+  assert.ok(items.includes('$vars.i0'));
+  assert.ok(items.includes('$vars.f4'));
+  assert.ok(items.includes('$vars.s1'));
+  assert.ok(!items.includes('$device.analog'));
 });
 
 const peers = [
@@ -238,6 +257,11 @@ test('device paths are highlighted as data', () => {
   assert.match(html, /text-cyan-dark-30/);
 });
 
+test('vars paths are highlighted as data', () => {
+  const html = highlightBytecode('$vars.u0 = 1;', manifest);
+  assert.match(html, /text-cyan-dark-30/);
+});
+
 test('function prefix suggests manifest function', () => {
   const result = getCompletions('fad', 3, manifest, scripts);
   assert.ok(result);
@@ -254,6 +278,17 @@ test('builtin call inserts empty script name', () => {
   assert.ok(call);
   assert.equal(call.insert, "call('')");
   assert.equal(call.caret, 6);
+});
+
+test('wait hint uses milliseconds and an optional string unit', () => {
+  const result = getCompletions('wai', 3, manifest, scripts);
+  assert.ok(result);
+  const wait = result.items.find((item) => item.label === 'wait');
+  assert.ok(wait);
+  assert.match(wait.detail, /wait\(1000\)/);
+  assert.match(wait.detail, /'s'/);
+  assert.doesNotMatch(wait.detail, /\d+(ms|s|m|h)/);
+  assert.equal(wait.insert, 'wait()');
 });
 
 test('keyword while inserts block snippet', () => {
@@ -368,4 +403,22 @@ test('time event completion inserts hours and minutes', () => {
   const item = result.items.find((entry) => entry.label === "on('time')");
   assert.ok(item);
   assert.match(item.insert, /on\('time', \(hours, minutes\) =>/);
+});
+
+test('on keyword snippet uses an empty arrow handler', () => {
+  const result = getCompletions('on', 2, manifest, scripts);
+  assert.ok(result);
+  const item = result.items.find((entry) => entry.label === 'on');
+  assert.ok(item);
+  assert.equal(item.insert, "on('event', () => {\n  \n});\n");
+});
+
+test('event snippet without parameters uses an empty arrow handler', () => {
+  const result = getCompletions('cu', 2, manifest, ['custom'], false, [
+    { label: 'custom', type: 'event', description: 'no args' },
+  ]);
+  assert.ok(result);
+  const item = result.items.find((entry) => entry.label === "on('custom')");
+  assert.ok(item);
+  assert.equal(item.insert, "on('custom', () => {\n  \n});\n");
 });

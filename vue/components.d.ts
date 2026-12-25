@@ -11,14 +11,11 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    BmsDashboard: typeof import('./src/components/bms/BmsDashboard.vue')['default']
     CardChart: typeof import('./src/components/dashboard/CardChart.vue')['default']
-    PageBackdrop: typeof import('./src/components/ui/PageBackdrop.vue')['default']
-    PageHeader: typeof import('./src/components/ui/PageHeader.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     ServiceGPIO: typeof import('./src/components/service/ServiceGPIO.vue')['default']
-    ServiceModbus: typeof import('./src/components/service/ServiceModbus.vue')['default']
-    ServiceSerial: typeof import('./src/components/service/ServiceSerial.vue')['default']
     ServiceSettings: typeof import('./src/components/service/ServiceSettings.vue')['default']
     ServiceStorage: typeof import('./src/components/service/ServiceStorage.vue')['default']
     VIcons: typeof import('./src/components/ui/icons/VIcons.vue')['default']

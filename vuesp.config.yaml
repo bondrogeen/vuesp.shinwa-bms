@@ -10,22 +10,45 @@ project:
   board: esp32-c3-devkitm-1
   buildProfile: standard
   # firmwareVersion/deviceName feed the generated [common] section and build flags.
-  firmwareVersion: "6.8.1"
+  firmwareVersion: "7.0.1"
   deviceName: "vuesp.shinwa"
 
 features:
   script: true
-  modbus: false
-  serial: false
   discovery: true
   dashboard: true
+  # File manager page: LittleFS browser (SD card disabled below).
+  storage: true
+  # Disabled subsystems: their module sources are not part of this build.
+  modbus: false
+  serial: false
+  i2c: false
   ethernet: false
+  usb: false
+
+usb:
+  # Kept for configuration schema compatibility; USB OTG is disabled on C3.
+  uartBridge:
+    tx: 17
+    rx: 18
+    en: 4
+    boot: 5
 
 hardware:
-  # GPIO1/2/3/7/8/9/10/20/21 are outputs; GPIO5/6 are the BMS UART pins and
-  # stay in the service list. See src/gpio/gpio.cpp and src/bms/bms.cpp.
+  # GPIO1/2/3/7/8/9/10 are the board outputs. GPIO5/6 are UART1 to the Saihang
+  # BMS and stay in the service pin list; GPIO20/21 are the system UART.
+  # See src/gpio/gpio.cpp and src/bms/bms.cpp.
   pins: []
+  # Maximum number of independent OneWire buses (one per ONEWIRE GPIO).
   oneWireBuses: 1
+
+storage:
+  # Show the LittleFS card in the file manager.
+  fs: true
+  # SD card is not used on this board.
+  sd:
+    enabled: false
+    bus: spi
 
 network:
   wifi:
@@ -37,6 +60,7 @@ network:
     ssid: ""
     password: ""
   ethernet:
+    # Defaults for Settings; applied only when features.ethernet is enabled.
     enabled: false
     dhcp: true
     ip: 192.168.1.13
@@ -149,6 +173,7 @@ web:
     gpio: true
     settings: true
     storage: true
+    usb: false
   dashboard:
     cards:
       - button

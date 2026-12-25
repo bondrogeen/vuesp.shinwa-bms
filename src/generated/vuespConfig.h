@@ -7,13 +7,22 @@
 #define VUESP_CONFIG_VERSION 1
 #define VUESP_PROJECT_NAME "vuesp.shinwa-bms"
 #define VUESP_BOARD 2
-#define VUESP_FIRMWARE_MAJOR 6
-#define VUESP_FIRMWARE_MINOR 8
+#define VUESP_FIRMWARE_MAJOR 7
+#define VUESP_FIRMWARE_MINOR 0
 #define VUESP_FIRMWARE_PATCH 1
 
 // Features. Build flags may override these values.
+#ifndef VUESP_DASHBOARD
+#define VUESP_DASHBOARD 1
+#endif
+#ifndef VUESP_DISCOVERY
+#define VUESP_DISCOVERY 1
+#endif
 #ifndef VUESP_SCRIPT
 #define VUESP_SCRIPT 1
+#endif
+#ifndef VUESP_STORAGE
+#define VUESP_STORAGE 1
 #endif
 #ifndef VUESP_MODBUS
 #define VUESP_MODBUS 0
@@ -21,14 +30,57 @@
 #ifndef VUESP_SERIAL
 #define VUESP_SERIAL 0
 #endif
-#ifndef VUESP_DISCOVERY
-#define VUESP_DISCOVERY 1
-#endif
-#ifndef VUESP_DASHBOARD
-#define VUESP_DASHBOARD 1
+#ifndef VUESP_I2C
+#define VUESP_I2C 0
 #endif
 #ifndef VUESP_ETHERNET
 #define VUESP_ETHERNET 0
+#endif
+#ifndef VUESP_USB
+#define VUESP_USB 0
+#endif
+
+// Storage sub-features (LittleFS browser and optional SD card).
+#ifndef VUESP_STORAGE_FS
+#define VUESP_STORAGE_FS 1
+#endif
+#ifndef VUESP_STORAGE_SD
+#define VUESP_STORAGE_SD 0
+#endif
+#ifndef VUESP_SD_MMC
+#define VUESP_SD_MMC 0
+#endif
+#ifndef VUESP_SD_CS
+#define VUESP_SD_CS 0
+#endif
+#ifndef VUESP_SD_CLK
+#define VUESP_SD_CLK 0
+#endif
+#ifndef VUESP_SD_CMD
+#define VUESP_SD_CMD 0
+#endif
+#ifndef VUESP_SD_D0
+#define VUESP_SD_D0 0
+#endif
+#ifndef VUESP_SD_FREQ
+#define VUESP_SD_FREQ 4000
+#endif
+#ifndef VUESP_STORAGE_SD_FORMAT
+#define VUESP_STORAGE_SD_FORMAT 0
+#endif
+
+// USB UART bridge pins (usb.uartBridge).
+#ifndef VUESP_USB_UART_TX
+#define VUESP_USB_UART_TX 17
+#endif
+#ifndef VUESP_USB_UART_RX
+#define VUESP_USB_UART_RX 18
+#endif
+#ifndef VUESP_USB_UART_EN
+#define VUESP_USB_UART_EN 4
+#endif
+#ifndef VUESP_USB_UART_BOOT
+#define VUESP_USB_UART_BOOT 5
 #endif
 
 // Logging and network defaults.
@@ -98,7 +150,7 @@
 #define DEF_DEVICE_NAME "vuesp.shinwa"
 #endif
 #ifndef DEF_DEVICE_FIRMWARE
-#define DEF_DEVICE_FIRMWARE {6, 8, 1}
+#define DEF_DEVICE_FIRMWARE {7, 0, 1}
 #endif
 #ifndef DEF_BOARD
 #define DEF_BOARD 2

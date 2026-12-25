@@ -8,7 +8,31 @@
   ],
   "exclude": [
     "vue/package.json",
-    "vue/src/generated"
+    "vue/src/generated",
+    "vue/json",
+    "vue/public",
+    "vue/src/pages/index.vue",
+    "vue/src/App.vue",
+    "vue/src/stores/AppStore.ts",
+    "vue/src/stores/WebSocketStore.ts",
+    "vue/src/stores/WebSocket.test.ts",
+    "vue/src/types/types.ts",
+    "vue/src/assets/tailwind.css",
+    "vue/src/components/service/ServiceModbus.vue",
+    "vue/src/components/service/ServiceSerial.vue",
+    "vue/src/components/service/ServiceI2c.vue",
+    "vue/src/components/service/ServiceUsb.vue",
+    "vue/src/utils/modbusBank.ts",
+    "vue/src/utils/modbusBank.test.ts",
+    "vue/src/utils/modbusCodec.ts",
+    "vue/src/utils/modbusCodec.test.ts",
+    "vue/src/utils/modbusFrame.ts",
+    "vue/src/utils/modbusFrame.test.ts",
+    "vue/src/utils/i2c.ts",
+    "vue/src/utils/i2c.test.ts",
+    "vue/src/utils/uart.ts",
+    "vue/src/utils/uart.test.ts"
   ],
-  "commit": "8ebddcfc6f90135d6b2c1532c29eac0fd293f4ae"
+  "ref": "master",
+  "commit": "e5d522e6377046cb783248200f99e4660b5eb75d"
 }

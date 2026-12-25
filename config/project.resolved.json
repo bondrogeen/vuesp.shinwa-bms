@@ -4,35 +4,48 @@
     "name": "vuesp.shinwa-bms",
     "board": "esp32-c3-devkitm-1",
     "buildProfile": "standard",
-    "firmwareVersion": "6.8.1",
+    "firmwareVersion": "7.0.1",
     "deviceName": "vuesp.shinwa",
     "defaultEnv": "esp32-c3-devkitm-1"
   },
   "features": {
     "dashboard": true,
     "discovery": true,
-    "ethernet": false,
-    "modbus": false,
     "script": true,
-    "serial": false
+    "storage": true,
+    "modbus": false,
+    "serial": false,
+    "i2c": false,
+    "ethernet": false,
+    "usb": false
+  },
+  "usb": {
+    "uartBridge": {
+      "tx": 17,
+      "rx": 18,
+      "en": 4,
+      "boot": 5
+    }
   },
   "enabledModules": [
     "dashboard",
     "discovery",
-    "script"
+    "script",
+    "storage"
   ],
   "firmware": {
     "files": [
       "src/discovery",
       "src/runner"
     ],
-    "srcFilter": "+<*> -<tests/*> -<modbus/*> -<serial/*>"
+    "srcFilter": "+<*> -<tests/*>"
   },
   "web": {
     "pages": {
       "gpio": true,
       "settings": true,
-      "storage": true
+      "storage": true,
+      "usb": false
     },
     "menu": [
       {
@@ -46,11 +59,6 @@
         "path": "/dashboard/"
       },
       {
-        "name": "menu.script",
-        "icon": "script",
-        "path": "/script/"
-      },
-      {
         "name": "menu.settings",
         "icon": "settings",
         "path": "/device/settings/"
@@ -59,6 +67,11 @@
         "name": "menu.fs",
         "icon": "storage",
         "path": "/device/storage/"
+      },
+      {
+        "name": "menu.script",
+        "icon": "script",
+        "path": "/script/"
       },
       {
         "name": "GPIO",
@@ -85,11 +98,7 @@
       "en"
     ],
     "disabledPages": [],
-    "droppedLocaleSections": [
-      "serial",
-      "modbus",
-      "eth"
-    ]
+    "droppedLocaleSections": []
   },
   "warnings": []
 }

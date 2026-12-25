@@ -24,14 +24,16 @@
             "esp8266",
             "esp32",
             "pico32",
-            "esp32-c3-devkitm-1"
+            "esp32-c3-devkitm-1",
+            "esp32-s3"
           ],
           "default": "esp8266",
           "enumDescriptions": [
             "ESP8266",
             "ESP32",
             "ESP32 Pico32",
-            "ESP32-C3"
+            "ESP32-C3",
+            "ESP32-S3"
           ],
           "description": "Выбирает default_envs PlatformIO; pio run -e <env> переопределяет."
         },
@@ -87,41 +89,6 @@
             "conflicts": {}
           }
         },
-        "ethernet": {
-          "type": "boolean",
-          "default": false,
-          "title": "Ethernet",
-          "description": "Проводная сеть через LAN8720 и настройки PHY.",
-          "x-vuesp": {
-            "category": "network",
-            "removable": true,
-            "requires": {
-              "board": [
-                "esp32",
-                "pico32"
-              ]
-            },
-            "conflicts": {}
-          }
-        },
-        "modbus": {
-          "type": "boolean",
-          "default": false,
-          "title": "Modbus RTU",
-          "description": "Профиль, master/slave и регистры Modbus.",
-          "x-vuesp": {
-            "category": "integration",
-            "removable": true,
-            "requires": {
-              "board": [
-                "esp32",
-                "pico32",
-                "esp32-c3-devkitm-1"
-              ]
-            },
-            "conflicts": {}
-          }
-        },
         "script": {
           "type": "boolean",
           "default": true,
@@ -134,22 +101,94 @@
             "conflicts": {}
           }
         },
-        "serial": {
+        "storage": {
           "type": "boolean",
-          "default": false,
-          "title": "Serial console",
-          "description": "Последовательная консоль UART2 с настройками и обменом по WebSocket.",
+          "default": true,
+          "title": "Файловый менеджер",
+          "description": "Встроенный файловый менеджер LittleFS. SD-карта отключена.",
           "x-vuesp": {
             "category": "integration",
             "removable": true,
-            "requires": {
-              "board": [
-                "esp32",
-                "pico32"
-              ]
-            },
+            "requires": {},
             "conflicts": {}
           }
+        },
+        "modbus": {
+          "type": "boolean",
+          "const": false,
+          "default": false,
+          "title": "modbus",
+          "description": "Module is not part of this project."
+        },
+        "serial": {
+          "type": "boolean",
+          "const": false,
+          "default": false,
+          "title": "serial",
+          "description": "Module is not part of this project."
+        },
+        "i2c": {
+          "type": "boolean",
+          "const": false,
+          "default": false,
+          "title": "i2c",
+          "description": "Module is not part of this project."
+        },
+        "ethernet": {
+          "type": "boolean",
+          "const": false,
+          "default": false,
+          "title": "ethernet",
+          "description": "Module is not part of this project."
+        },
+        "usb": {
+          "type": "boolean",
+          "const": false,
+          "default": false,
+          "title": "usb",
+          "description": "Module is not part of this project."
+        }
+      },
+      "additionalProperties": false
+    },
+    "usb": {
+      "type": "object",
+      "title": "USB OTG",
+      "properties": {
+        "uartBridge": {
+          "type": "object",
+          "title": "UART-мост",
+          "properties": {
+            "tx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "default": 17,
+              "title": "TX GPIO"
+            },
+            "rx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "default": 18,
+              "title": "RX GPIO"
+            },
+            "en": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "default": 4,
+              "title": "EN GPIO"
+            },
+            "boot": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "default": 5,
+              "title": "BOOT GPIO"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -284,6 +323,74 @@
         }
       },
       "additionalProperties": true
+    },
+    "storage": {
+      "type": "object",
+      "title": "Файловый менеджер",
+      "properties": {
+        "fs": {
+          "type": "boolean",
+          "default": true,
+          "title": "Внутренняя память",
+          "description": "Показывать карточку LittleFS в файловом менеджере."
+        },
+        "sd": {
+          "type": "object",
+          "title": "SD-карта",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "title": "SD-карта"
+            },
+            "bus": {
+              "enum": [
+                "spi",
+                "mmc"
+              ],
+              "default": "spi",
+              "enumDescriptions": [
+                "SPI (CS + общая SPI-шина)",
+                "SD_MMC 1-bit (CLK/CMD/D0, только ESP32)"
+              ],
+              "title": "Шина карты"
+            },
+            "cs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CS GPIO (SPI)"
+            },
+            "clk": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CLK GPIO (SD_MMC)"
+            },
+            "cmd": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CMD GPIO (SD_MMC)"
+            },
+            "d0": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "D0 GPIO (SD_MMC)"
+            },
+            "frequency": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 40000,
+              "default": 4000,
+              "title": "Частота, кГц"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     },
     "network": {
       "type": "object",
@@ -736,6 +843,11 @@
               "type": "boolean",
               "default": true,
               "title": "storage"
+            },
+            "usb": {
+              "type": "boolean",
+              "default": true,
+              "title": "usb"
             }
           },
           "additionalProperties": false
@@ -753,7 +865,8 @@
                   "info",
                   "input",
                   "list",
-                  "chart"
+                  "chart",
+                  "palette"
                 ]
               },
               "uniqueItems": true

@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Generates C++ bytecode fixtures from the TypeScript compiler.
+// Generates C++ bytecode fixtures from the packaged TypeScript compiler
+// (`vuesp-components/script/core`).
 // Run: node scripts/generators/bytecode-vectors.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-import { compile } from '../../vue/src/lib/script/compiler.ts';
 import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
+
+const requireFromVue = createRequire(new URL('../../vue/package.json', import.meta.url));
+const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const outPath = path.join(root, 'src/tests/fixtures/bytecode_vectors.h');
@@ -16,11 +20,11 @@ const fixtures = [
   { name: 'if_else', source: '$u0 = 1; if ($u0 > 0) { $p2 = 255; } else { $p2 = 0; }' },
   { name: 'while_loop', source: '$u0 = 0; while ($u0 < 5) { $u0 = $u0 + 1; }' },
   { name: 'ternary', source: '$u0 = $u1 > 0 ? 10 : 20;' },
-  { name: 'wait', source: 'wait(100ms); $u0 = 1;' },
+  { name: 'wait', source: 'wait(100); $u0 = 1;' },
   { name: 'log', source: "log('hello', 42, $u0);" },
   { name: 'external', source: '$u0 = fade(2, 255, 1000);' },
   { name: 'data', source: '$info.date = 1700000000;' },
-  { name: 'handler', source: "on('btn') { $u0 = $e0 + $e1; }" },
+  { name: 'handler', source: "on('btn', (gpio, value) => { $u0 = gpio + value; })" },
   { name: 'call', source: "call('callee', 10, 20);" },
   { name: 'call_missing', source: "call('missing');" },
   { name: 'recursion', source: "call('recursion');" },
@@ -42,7 +46,7 @@ const fixtures = [
   { name: 'local_vars_a', source: "$u0 = 1; $i0 = -1; $f0 = 1.5; $s0 = 'A'; $a0 = [1, 2, 3];" },
   { name: 'local_vars_b', source: "$u0 = 100; $i0 = -100; $f0 = 9.5; $s0 = 'B'; $a0 = [9];" },
   { name: 'data_read', source: '$info.date = 1800000000; $u0 = $info.date;' },
-  { name: 'handler_return', source: "on('btn') { $p2 = 1; return; $p2 = 2; }" },
+  { name: 'handler_return', source: "on('btn', () => { $p2 = 1; return; $p2 = 2; })" },
   { name: 'div_zero', source: '$u0 = 1 / 0;' },
 ];
 
@@ -103,9 +107,22 @@ lines.push('}  // namespace bytecode');
 lines.push('}  // namespace vuesp');
 lines.push('');
 
-fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, lines.join('\n'));
-console.log(`Wrote ${built.length} fixtures to ${path.relative(root, outPath)}`);
-for (const fixture of built) {
-  console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes, stack ${fixture.stats?.stackMax ?? '?'}`);
+const content = lines.join('\n');
+const check = process.argv.includes('--check');
+
+if (check) {
+  const existing = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+  if (existing !== content) {
+    console.error(`[bytecode-vectors] ${path.relative(root, outPath)} is out of date.`);
+    console.error('Run: node scripts/generators/bytecode-vectors.mjs');
+    process.exit(1);
+  }
+  console.log(`[bytecode-vectors] up to date (${built.length} fixtures)`);
+} else {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, content);
+  console.log(`Wrote ${built.length} fixtures to ${path.relative(root, outPath)}`);
+  for (const fixture of built) {
+    console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes, stack ${fixture.stats?.stackMax ?? '?'}`);
+  }
 }

@@ -1,6 +1,7 @@
 import VuespStructModule from 'vuesp-struct';
 import { CMD, ENUMS, KEY, PORT, SCRIPT, SCRIPTACT, SCRIPTRES, STRUCTS } from '@/generated/protocol';
 import { DEFAULT_MANIFEST } from '@/scriptProfile';
+import { API } from '@/utils/const';
 import { createDemoFileSystem } from './filesystem';
 import { createDemoScripts } from './scripts';
 
@@ -718,11 +719,11 @@ export const installDemoRuntime = (): void => {
 		const url = new URL(raw, window.location.href);
 		const path = url.pathname;
 
-		if (path.endsWith('/vm/capabilities')) return jsonResponse(DEFAULT_MANIFEST);
-		if (path.endsWith('/vm/list')) {
+		if (path.endsWith(`${API}/vm/capabilities`)) return jsonResponse(DEFAULT_MANIFEST);
+		if (path.endsWith(`${API}/vm/list`)) {
 			return jsonResponse([...scripts].map(([name, script]) => ({ name, state: script.state })));
 		}
-		if (path.endsWith('/vm/bytecode')) {
+		if (path.endsWith(`${API}/vm/bytecode`)) {
 			const method = (init?.method ?? 'GET').toUpperCase();
 			const name = url.searchParams.get('name') ?? '';
 			if (method !== 'POST') {
@@ -763,7 +764,7 @@ export const installDemoRuntime = (): void => {
 			return jsonResponse({ state: true, request: requestId });
 		}
 		if (path.endsWith('/default.json')) return textResponse(data.defaultJson, 'application/json; charset=utf-8');
-		if (path.endsWith('/fs')) {
+		if (path.endsWith(`${API}/fs`)) {
 			const method = (init?.method ?? 'GET').toUpperCase();
 			const file = url.searchParams.get('file') ?? '';
 			if (method === 'GET') {
@@ -808,7 +809,7 @@ export const installDemoRuntime = (): void => {
 			}
 			return jsonResponse({ state: 1 });
 		}
-		if (path.endsWith('/update')) return jsonResponse({ state: 1 });
+		if (path.endsWith(`${API}/update`)) return jsonResponse({ state: 1 });
 		return nativeFetch(input, init);
 	};
 

@@ -1,7 +1,7 @@
 // AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.
 // Run: node scripts/generators/config.mjs
 
-export const ENABLED_MODULES = ["dashboard","discovery","script"] as const;
+export const ENABLED_MODULES = ["dashboard","discovery","script","storage"] as const;
 
 export const VUESP_MENU = [
   {
@@ -15,11 +15,6 @@ export const VUESP_MENU = [
     "path": "/dashboard/"
   },
   {
-    "name": "menu.script",
-    "icon": "script",
-    "path": "/script/"
-  },
-  {
     "name": "menu.settings",
     "icon": "settings",
     "path": "/device/settings/"
@@ -28,6 +23,11 @@ export const VUESP_MENU = [
     "name": "menu.fs",
     "icon": "storage",
     "path": "/device/storage/"
+  },
+  {
+    "name": "menu.script",
+    "icon": "script",
+    "path": "/script/"
   },
   {
     "name": "GPIO",
@@ -39,7 +39,8 @@ export const VUESP_MENU = [
 export const VUESP_PAGES = {
   "gpio": true,
   "settings": true,
-  "storage": true
+  "storage": true,
+  "usb": false
 } as const;
 
 export const VUESP_DASHBOARD_CARDS = ["button","date","dimmer","info","input","list","chart"] as const;

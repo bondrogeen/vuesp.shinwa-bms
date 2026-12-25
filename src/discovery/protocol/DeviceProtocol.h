@@ -1,12 +1,42 @@
 #ifndef DEVICE_PROTOCOL_H
 #define DEVICE_PROTOCOL_H
 
+#ifdef ARDUINO
 #include <Arduino.h>
+#else
+#include "../../tests/arduino_stub.h"
+#endif
 #include <stdint.h>
 
 #include <functional>
 
 const uint32_t BROADCAST_ADDRESS = 0xFFFFFFFF;
+
+// UDP discovery announce packet (8 bytes, all multi-byte fields big-endian):
+//   [0]     ANNOUNCE_PACKET_TYPE (0x07)
+//   [1..4]  device id
+//   [5]     device kind (ANNOUNCE_KIND_VUESP_ESP)
+//   [6..7]  HTTP port (ANNOUNCE_HTTP_PORT)
+// Packet type 0x07 is intentionally outside PacketType: PacketType covers
+// payload-carrying protocol frames, while announce has a fixed own layout.
+constexpr uint8_t ANNOUNCE_PACKET_TYPE = 0x07;
+constexpr uint8_t ANNOUNCE_KIND_VUESP_ESP = 1;
+constexpr uint8_t ANNOUNCE_KIND_VUESP_ANDROID = 2;
+constexpr uint16_t ANNOUNCE_HTTP_PORT = 80;
+constexpr size_t ANNOUNCE_PACKET_SIZE = 8;
+
+struct AnnouncePacket {
+  uint32_t deviceId;
+  uint8_t kind;
+  uint16_t httpPort;
+
+  AnnouncePacket() : deviceId(0), kind(0), httpPort(0) {}
+};
+
+bool encodeAnnouncePacket(uint8_t* out, size_t outLength, uint32_t deviceId,
+                          uint8_t kind, uint16_t httpPort);
+// Validates packet type, exact 8-byte length and device id (not 0 / broadcast).
+bool decodeAnnouncePacket(const uint8_t* data, size_t length, AnnouncePacket& out);
 
 const uint32_t DEFAULT_ANNOUNCE_INTERVAL = 5000;
 const uint32_t DEFAULT_PEER_TIMEOUT = 15000;
@@ -124,6 +154,7 @@ class DeviceProtocol {
 
   PeerInfo* findPeer(uint32_t id);
   const PeerInfo* findPeer(uint32_t id) const;
+  PeerInfo* touchPeer(uint32_t senderId, uint32_t senderAddress);
 
   uint32_t _announceInterval = DEFAULT_ANNOUNCE_INTERVAL;
   uint32_t _peerTimeout = DEFAULT_PEER_TIMEOUT;

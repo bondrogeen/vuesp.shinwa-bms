@@ -22,12 +22,17 @@
   ],
   "preset": "bms",
   "firmware": {
-    "version": "6.8.1",
+    "version": "7.0.1",
     "board": "esp32-c3-devkitm-1"
   },
   "links": {
     "docs": "https://github.com/bondrogeen/vuesp.shinwa-bms/blob/HEAD/DOCS.md"
   },
   "license": "MIT",
-  "ownerVerify": "vuesp-verify-ddfed51335224775bce02d3e76bc5fed"
+  "ownerVerify": "vuesp-verify-ddfed51335224775bce02d3e76bc5fed",
+  "template": {
+    "source": "github:bondrogeen/vuesp",
+    "ref": "master",
+    "commit": "e5d522e6377046cb783248200f99e4660b5eb75d"
+  }
 }

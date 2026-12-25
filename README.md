@@ -1,7 +1,7 @@
 
 # Vuesp Saihang BMS
 
-Anenji 12.8 V 100 Ah LiFePO4 battery on ESP32-C3. Прошивка `6.8.1`, web `6.8.2`, `vuesp-components@6.5.0`.
+Anenji 12.8 V 100 Ah LiFePO4 battery on ESP32-C3. Прошивка `7.0.1`, web `7.0.1`, `vuesp-components@7.0.3`.
 
 ## Документация
 
@@ -47,6 +47,14 @@ Anenji 12.8 V 100 Ah LiFePO4 battery on ESP32-C3. Прошивка `6.8.1`, web 
 ## [Vuesp](https://github.com/bondrogeen/vuesp)
 
 ## Version History
+
+### 7.0.1
+
+- Переход на шаблон Vuesp 7.0.1 и `vuesp-components@7.0.3`: `ConfigFormat`, `servicePins`, UART-описание пинов, `protocol.modules.h`, `board-pins`, обновлённый ScriptRunner.
+- BMS-драйвер сохранён в `src/bms`, `src/const/protocol.h` и `src/data/DataSchema.h`; поля `Device` и `$device.*` не изменились.
+- GPIO5/6 закреплены за UART1 BMS как служебные пины (GPIO5 RX, GPIO6 TX); сборка очищена под ESP32-C3 (только `esp32-c3-devkitm-1`, без modbus/serial/i2c/usb/SD).
+- CI и локальные проверки приведены к 7.0.1: config/board-pins/manifest/default-scripts/data-schema/protocol, typecheck, lint, bytecode, tests, build-web, `pio run` и `buildfs`.
+- Главная страница BMS переведена на кастомный экран `BmsDashboard`: SOC-кольцо, напряжение/ток/мощность, ёмкость/полный заряд/циклы, 4 ячейки с разбросом и подсветкой min/max, 4 температуры, MOSFET, активные защиты и информация о BMS; экран только читает данные.
 
 ### 6.8.1
 

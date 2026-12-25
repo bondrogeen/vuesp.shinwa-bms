@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "../const/features.h"
+#include "../utils/log.h"
 #if VUESP_SCRIPT
 #include "../runner/bytecode/BytecodeService.h"
 #endif
@@ -231,7 +232,7 @@ void setupDiscovery() {
 
   protocol.onTextReceived([](uint32_t senderId, const String& text) {
 #if VUESP_LOG_LEVEL >= 2
-    Serial.printf("TEXT from 0x%08X: %s\n", senderId, text.c_str());
+    VUESP_LOG(2, "TEXT from 0x%08X: %s\n", senderId, text.c_str());
 #else
     (void)senderId;
 #endif
@@ -300,6 +301,8 @@ void loopDiscovery(uint32_t now) {
 
   if (now - lastTimeDiscovery > settings.discoveryInterval * 1000) {
     lastTimeDiscovery = now;
+    // 8-byte broadcast announce:
+    // [0x07][device id BE][kind=1][httpPort=80 BE].
     protocol.sendAnnounce();
   }
 

@@ -1,0 +1,21 @@
+id: storage
+version: 1
+
+label:
+  ru: Файловый менеджер
+  en: File manager
+
+description:
+  ru: Встроенный файловый менеджер LittleFS. SD-карта отключена.
+  en: Built-in LittleFS file manager. SD card is disabled.
+
+category: integration
+default: true
+removable: true
+
+firmware:
+  files: []
+
+web:
+  locales:
+    - sd

@@ -31,6 +31,7 @@ declare module 'vue' {
     'aria-label'?: string;
     'aria-expanded'?: boolean | 'true' | 'false';
     'aria-controls'?: string;
+    'aria-hidden'?: boolean | 'true' | 'false';
   }
 }
 

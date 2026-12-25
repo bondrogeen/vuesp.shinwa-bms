@@ -6,8 +6,38 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cctype>
+#include <string>
 
 typedef uint8_t byte;
+
+// Minimal Arduino String replacement for host-side unit tests.
+class String {
+public:
+    String() {}
+    String(const char* value) : _value(value ? value : "") {}
+
+    void reserve(size_t capacity) { _value.reserve(capacity); }
+    size_t length() const { return _value.size(); }
+    const char* c_str() const { return _value.c_str(); }
+
+    String& operator+=(char value) {
+        _value.push_back(value);
+        return *this;
+    }
+
+    String& operator+=(const char* value) {
+        if (value) _value += value;
+        return *this;
+    }
+
+    bool operator==(const String& other) const { return _value == other._value; }
+    bool operator==(const char* other) const {
+        return _value == (other ? other : "");
+    }
+
+private:
+    std::string _value;
+};
 
 #define HIGH 1
 #define LOW 0

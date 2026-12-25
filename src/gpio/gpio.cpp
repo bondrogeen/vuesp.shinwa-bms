@@ -3,48 +3,33 @@
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
 #include "../generated/gpioConfig.h"
+#include "../tasks/tasks.h"
+#include "../utils/log.h"
+#include "./servicePins.h"
 #if VUESP_SCRIPT
 #include "../runner/bytecode/BytecodeService.h"
 #endif
 
-#if defined(ESP8266)
-Port ports[6] = {
-    {KEY_PORT, 4, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
-    {KEY_PORT, 5, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
-    {KEY_PORT, 12, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 13, 255, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 14, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 17, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_ON},
-};
-#elif defined(ARDUINO_ESP32C3_DEV)
-// Saihang BMS board: GPIO5/6 are UART1 to the BMS and stay in the service list.
-Port ports[11] = {
+// ESP32-C3 board map. GPIO5/6 are UART1 to the Saihang BMS and stay in the
+// service pin list; GPIO18/19 are USB and GPIO20/21 are the system UART.
+Port ports[15] = {
+    {KEY_PORT, 0, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
     {KEY_PORT, 1, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
     {KEY_PORT, 2, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
     {KEY_PORT, 3, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 4, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
     {KEY_PORT, 5, 0, PORT_NONE, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 6, 0, PORT_NONE, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 7, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 8, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 9, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 10, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 20, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 21, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 6, 0, PORT_NONE, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_ON},
+    {KEY_PORT, 7, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 8, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 9, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 10, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    // Fixed system pins: USB D-/D+, UART0 RX, UART0 TX.
+    {KEY_PORT, 18, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 19, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 20, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 21, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
 };
-#elif defined(ESP32)
-Port ports[10] = {
-    {KEY_PORT, 13, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_INPUT_PULLUP, GPIO_DISABLED_ON},
-    {KEY_PORT, 12, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 25, 0, PORT_DAC, GPIO_INTERRUPT_OFF, PORT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 26, 0, PORT_DAC, GPIO_INTERRUPT_OFF, PORT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 32, 0, PORT_ONEWIRE, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 33, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 34, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 35, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 36, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 39, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
-};
-#endif
 
 struct OneWireBus {
   OneWire* wire;
@@ -72,6 +57,65 @@ struct PortsBlob {
 
 static PortsBlob portsBlob;
 
+// Version 1 layout: no i2cKhz and no role/channel/owner fields. Kept only to
+// migrate already saved ports; the largest old table (ESP32/S3) had 10 pins.
+struct LegacyPort {
+  uint8_t key;
+  uint8_t gpio;
+  uint16_t value;
+  uint8_t mode;
+  uint8_t interrupt;
+  uint16_t list;
+  uint8_t disabled;
+  uint8_t isButton;
+  uint8_t command;
+  uint8_t isPressed;
+  uint8_t count;
+  uint8_t empty;
+  uint16_t valueOld;
+  uint32_t pressStart;
+} __attribute__((packed));
+
+static_assert(sizeof(LegacyPort) == 20, "legacy Port layout");
+
+struct LegacyPortsBlob {
+  uint8_t count;
+  LegacyPort ports[10];
+} __attribute__((packed));
+
+// Version 2 layout: Port already had role/channel/owner and i2cKhz; the blob
+// also carried i2cKhz at the front. Kept only to migrate saved ports to v3.
+struct LegacyPortV2 {
+  uint8_t key;
+  uint8_t gpio;
+  uint16_t value;
+  uint8_t mode;
+  uint8_t interrupt;
+  uint16_t list;
+  uint8_t disabled;
+  uint8_t isButton;
+  uint8_t command;
+  uint8_t isPressed;
+  uint8_t count;
+  uint8_t empty;
+  uint16_t valueOld;
+  uint32_t pressStart;
+  uint8_t role;
+  uint8_t channel;
+  uint8_t owner;
+  uint16_t i2cKhz;
+} __attribute__((packed));
+
+static_assert(sizeof(LegacyPortV2) == 25, "legacy v2 Port layout");
+
+struct LegacyPortsBlobV2 {
+  uint16_t i2cKhz;
+  uint8_t count;
+  LegacyPortV2 ports[10];
+} __attribute__((packed));
+
+static_assert(sizeof(LegacyPortsBlobV2) == 253, "legacy v2 PortsBlob layout");
+
 static void sanitizePort(Port& port) {
   port.command = 0;
   port.isPressed = 0;
@@ -79,6 +123,158 @@ static void sanitizePort(Port& port) {
   port.empty = 0;
   port.valueOld = 0;
   port.pressStart = 0;
+}
+
+static void normalizeFixedPort(Port& port) {
+  sanitizePort(port);
+  port.value = 0;
+  port.mode = PORT_NONE;
+  port.interrupt = GPIO_INTERRUPT_OFF;
+  port.list = 0;
+  port.disabled = GPIO_DISABLED_ON;
+  port.isButton = 0;
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (servicePinsPinIsFixedI2c(board, port.gpio)) {
+    if (servicePinsPinSupportsRole(board, port.gpio, PORT_ROLE_I2C_SDA)) {
+      port.role = PORT_ROLE_I2C_SDA;
+      port.owner = PORT_OWNER_I2C;
+    } else if (servicePinsPinSupportsRole(board, port.gpio, PORT_ROLE_I2C_SCL)) {
+      port.role = PORT_ROLE_I2C_SCL;
+      port.owner = PORT_OWNER_I2C;
+    } else {
+      port.role = PORT_ROLE_GPIO;
+      port.owner = PORT_OWNER_FREE;
+    }
+    port.channel = PORT_CHANNEL_I2C;
+    return;
+  }
+  port.role = PORT_ROLE_GPIO;
+  port.channel = 0;
+  port.owner = PORT_OWNER_FREE;
+}
+
+static Port* findPortByGpio(uint8_t gpio) {
+  for (int i = 0; i < ports_len; i++) {
+    if (ports[i].gpio == gpio) return &ports[i];
+  }
+  return nullptr;
+}
+
+static bool isFixedGpio(uint8_t gpio) {
+  return servicePinsPinIsFixed(servicePinsCurrentBoard(), gpio);
+}
+
+static bool isServiceGpio(uint8_t gpio) {
+  const Port* portPtr = findPortByGpio(gpio);
+  return portPtr != nullptr && servicePinIsService(*portPtr);
+}
+
+static bool setPortService(uint8_t gpio, uint8_t role, uint8_t channel, uint8_t owner,
+                           bool force) {
+  Port* portPtr = findPortByGpio(gpio);
+  if (!portPtr) return false;
+  if (isFixedGpio(gpio)) {
+    const BoardInfo* board = servicePinsCurrentBoard();
+    if (!force || !servicePinsPinIsFixedI2c(board, gpio) ||
+        (role != PORT_ROLE_I2C_SDA && role != PORT_ROLE_I2C_SCL) ||
+        !servicePinsPinSupportsRole(board, gpio, role)) {
+      return false;
+    }
+  }
+  if (!force && servicePinIsService(*portPtr)) return false;
+  portPtr->role = role;
+  portPtr->channel = channel;
+  portPtr->owner = owner;
+  servicePinNormalize(*portPtr);
+  return true;
+}
+
+static bool uartChannelFree(uint8_t channel) {
+  for (int i = 0; i < ports_len; i++) {
+    const Port& p = ports[i];
+    if (!servicePinIsService(p)) continue;
+    if (p.channel == channel) return false;
+  }
+  return true;
+}
+
+
+static bool assignDefaultUart(uint8_t channel, uint8_t rxPin, uint8_t txPin,
+                              int8_t dePin) {
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (!board) return false;
+  if (rxPin == txPin) return false;
+  if (dePin >= 0 && (dePin == rxPin || dePin == txPin)) return false;
+  if (!servicePinsPinSupportsRole(board, rxPin, PORT_ROLE_UART_RX)) return false;
+  if (!servicePinsPinSupportsRole(board, txPin, PORT_ROLE_UART_TX)) return false;
+  if (dePin >= 0 && !servicePinsPinSupportsRole(board, (uint8_t)dePin, PORT_ROLE_UART_DE)) {
+    return false;
+  }
+
+  const BoardUart* uart = nullptr;
+  for (uint8_t i = 0; i < board->uartCount; i++) {
+    if (board->uarts[i].id == channel) {
+      uart = &board->uarts[i];
+      break;
+    }
+  }
+  if (!uart || uart->system || uart->txOnly || !uart->rx || !uart->tx) return false;
+
+  Port* rxPort = findPortByGpio(rxPin);
+  Port* txPort = findPortByGpio(txPin);
+  Port* dePort = dePin >= 0 ? findPortByGpio((uint8_t)dePin) : nullptr;
+  if (!rxPort || !txPort) return false;
+  if (dePin >= 0 && !dePort) return false;
+  if (servicePinIsService(*rxPort) || servicePinIsService(*txPort) ||
+      (dePort && servicePinIsService(*dePort))) {
+    return false;
+  }
+  if (!uartChannelFree(channel)) return false;
+
+  setPortService(rxPin, PORT_ROLE_UART_RX, channel, PORT_OWNER_FREE, true);
+  setPortService(txPin, PORT_ROLE_UART_TX, channel, PORT_OWNER_FREE, true);
+  if (dePort) setPortService((uint8_t)dePin, PORT_ROLE_UART_DE, channel, PORT_OWNER_FREE, true);
+  return true;
+}
+
+// Saihang / Anenji BMS uses UART1 on GPIO5 (RX) / GPIO6 (TX). Keep both pins
+// reserved as service pins even when an older saved ports table exists.
+static void markBmsPins() {
+  setPortService(5, PORT_ROLE_UART_RX, 1, PORT_OWNER_FREE, true);
+  setPortService(6, PORT_ROLE_UART_TX, 1, PORT_OWNER_FREE, true);
+}
+
+
+static void applyDefaultServicePins() {
+}
+
+static void applySavedPort(const Port& saved) {
+  Port normalized = saved;
+  sanitizePort(normalized);
+  for (int j = 0; j < ports_len; j++) {
+    if (ports[j].gpio == normalized.gpio) {
+      if (isFixedGpio(ports[j].gpio)) break;
+      ports[j] = normalized;
+      break;
+    }
+  }
+}
+
+void gpioReservePin(uint8_t gpio) {
+  for (int i = 0; i < ports_len; i++) {
+    if (ports[i].gpio != gpio) continue;
+    const uint8_t mode = ports[i].mode;
+    const uint8_t interrupt = ports[i].interrupt;
+    sanitizePort(ports[i]);
+    ports[i].mode = PORT_NONE;
+    ports[i].disabled = GPIO_DISABLED_ON;
+    ports[i].interrupt = GPIO_INTERRUPT_OFF;
+    ports[i].isButton = 0;
+    if ((mode == PORT_INPUT || mode == PORT_INPUT_PULLUP) && interrupt != GPIO_INTERRUPT_OFF) {
+      detachInterrupt(digitalPinToInterrupt(gpio));
+    }
+    return;
+  }
 }
 
 volatile uint8_t btnStatus = 0;
@@ -115,11 +311,12 @@ void initGPIO() {
   dallasCount = 0;
 
   for (uint8_t i = 0; i < ports_len; i++) {
+    if (servicePinIsService(ports[i]) || isFixedGpio(ports[i].gpio)) continue;
     if (ports[i].mode == PORT_NONE) continue;
     if (ports[i].mode == PORT_ONEWIRE) {
       if (oneWireCount >= MAX_ONEWIRE_BUSES) {
 #if VUESP_LOG_LEVEL >= 1
-        Serial.printf("[onewire] too many buses, skip gpio %u\n", (unsigned)ports[i].gpio);
+        VUESP_LOG(1, "[onewire] too many buses, skip gpio %u\n", (unsigned)ports[i].gpio);
 #endif
         continue;
       }
@@ -135,10 +332,6 @@ void initGPIO() {
       pinMode(ports[i].gpio, INPUT);
       ports[i].value = analogRead(ports[i].gpio);
       isADC = 1;
-    } else if (ports[i].mode == PORT_DAC) {
-#if defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
-      dacWrite(ports[i].gpio, ports[i].value);
-#endif
     } else {
       pinMode(ports[i].gpio, pinModeOf(ports[i].mode));
       if (ports[i].mode == PORT_OUTPUT || ports[i].mode == PORT_OUTPUT_OPEN_DRAIN) digitalWrite(ports[i].gpio, ports[i].value);
@@ -154,7 +347,7 @@ void initGPIO() {
 
 void getAll() {
   for (int i = 0; i < ports_len; i++) {
-    if (ports[i].mode == PORT_NONE) {
+    if (isFixedGpio(ports[i].gpio) || ports[i].mode == PORT_NONE) {
       wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
       continue;
     }
@@ -179,24 +372,53 @@ void getADC() {
 
 void updatePort() {
   for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == port.gpio) {
-      ports[i] = port;
+    if (ports[i].gpio != port.gpio) continue;
+    Port& target = ports[i];
+    if (isFixedGpio(target.gpio)) {
+      port = target;
+      wsSendAll((uint8_t*)&port, sizeof(port));
+      return;
     }
+    const uint8_t oldMode = target.mode;
+    const uint8_t oldInterrupt = target.interrupt;
+    const bool wasService = servicePinIsService(target);
+    target.role = port.role;
+    target.channel = port.channel;
+    target.owner = port.owner;
+    target.mode = port.mode;
+    target.interrupt = port.interrupt;
+    target.isButton = port.isButton;
+    target.disabled = port.disabled;
+    if (servicePinIsService(target)) {
+      if ((oldMode == PORT_INPUT || oldMode == PORT_INPUT_PULLUP) &&
+          oldInterrupt != GPIO_INTERRUPT_OFF) {
+        detachInterrupt(digitalPinToInterrupt(target.gpio));
+      }
+      servicePinNormalize(target);
+    } else if (wasService) {
+      if (target.mode == PORT_NONE) target.mode = PORT_INPUT;
+      target.disabled = 0;
+    }
+    port = target;
+    wsSendAll((uint8_t*)&port, sizeof(port));
+    return;
   }
   wsSendAll((uint8_t*)&port, sizeof(port));
 }
 
 void updatePort(uint8_t gpio, uint16_t value) {
   for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == gpio) {
-      ports[i].value = value;
-      port = ports[i];
-    }
+    if (ports[i].gpio != gpio) continue;
+    if (servicePinIsService(ports[i]) || isFixedGpio(gpio)) return;
+    ports[i].value = value;
+    port = ports[i];
+    wsSendAll((uint8_t*)&port, sizeof(port));
+    return;
   }
-  wsSendAll((uint8_t*)&port, sizeof(port));
 }
 
 void setValue(uint8_t gpio, uint16_t value, uint8_t mode) {
+  if (isServiceGpio(gpio) || isFixedGpio(gpio)) return;
   if (mode == PORT_PWM) {
     analogWrite(gpio, value);
   } else {
@@ -207,6 +429,7 @@ void setValue(uint8_t gpio, uint16_t value, uint8_t mode) {
 void setValue(uint8_t gpio, uint16_t value) {
   for (int i = 0; i < ports_len; i++) {
     if (ports[i].gpio == gpio) {
+      if (servicePinIsService(ports[i]) || isFixedGpio(gpio)) return;
       setValue(gpio, value, ports[i].mode);
       break;
     }
@@ -216,6 +439,7 @@ void setValue(uint8_t gpio, uint16_t value) {
 uint16_t getValue(uint8_t gpio, uint16_t& value) {
   for (int i = 0; i < ports_len; i++) {
     if (ports[i].gpio == gpio) {
+      if (servicePinIsService(ports[i]) || isFixedGpio(gpio)) return false;
       value = ports[i].value;
       return true;
     }
@@ -224,15 +448,16 @@ uint16_t getValue(uint8_t gpio, uint16_t& value) {
 }
 
 void setValueUpdate() {
+  Port* target = findPortByGpio(port.gpio);
+  if (!target || servicePinIsService(*target) || servicePinIsService(port) ||
+      isFixedGpio(target->gpio)) {
+    if (target) wsSendAll((uint8_t*)target, sizeof(*target));
+    return;
+  }
   setValue(port.gpio, port.value, port.mode);
   if (port.mode == PORT_PWM || port.mode == PORT_ONEWIRE) {
   } else if (port.mode == PORT_ADC) {
     port.value = analogRead(port.gpio);
-  } else if (port.mode == PORT_DAC) {
-#if defined(ARDUINO_ESP32C3_DEV)
-#elif defined(ESP32)
-    dacWrite(port.gpio, port.value);
-#endif
   } else {
     port.value = digitalRead(port.gpio);
   }
@@ -427,9 +652,12 @@ bool portProvider(uint8_t gpio, uint8_t action, uint16_t& value) {
   switch (action) {
     case PORT_READ:
       return getValue(gpio, value);
-    case PORT_WRITE:
+    case PORT_WRITE: {
+      Port* target = findPortByGpio(gpio);
+      if (!target || servicePinIsService(*target) || isFixedGpio(gpio)) return false;
       setValue(gpio, value);
       return true;
+    }
   }
   return false;
 }
@@ -465,6 +693,7 @@ static void applyPinOverrides() {
     const PinOverride& override = kPinOverrides[i];
     for (int j = 0; j < ports_len; j++) {
       if (ports[j].gpio != override.gpio) continue;
+      if (isFixedGpio(ports[j].gpio)) break;
       ports[j].mode = override.mode;
       ports[j].interrupt = override.interrupt;
       ports[j].disabled = override.disabled;
@@ -475,28 +704,129 @@ static void applyPinOverrides() {
   }
 }
 
+static bool loadLegacyPortsV1() {
+  LegacyPortsBlob legacyBlob = {};
+  size_t actual = 0;
+  const TConfigStatus status =
+      configStore.read("ports", &legacyBlob, sizeof(legacyBlob), 1, &actual);
+  if (status != TConfigStatus::Ok) {
+#if VUESP_LOG_LEVEL >= 2
+    VUESP_LOG(2, "[config] legacy ports read: %d\n", (int)status);
+#endif
+    return false;
+  }
+  if (legacyBlob.count > 10) return false;
+  for (uint8_t i = 0; i < legacyBlob.count; i++) {
+    const LegacyPort& legacy = legacyBlob.ports[i];
+    Port saved = {};
+    saved.key = KEY_PORT;
+    saved.gpio = legacy.gpio;
+    saved.value = legacy.value;
+    saved.mode = legacy.mode;
+    saved.interrupt = legacy.interrupt;
+    saved.list = legacy.list;
+    saved.disabled = legacy.disabled;
+    saved.isButton = legacy.isButton;
+    saved.role = PORT_ROLE_GPIO;
+    saved.channel = 0;
+    saved.owner = PORT_OWNER_FREE;
+    applySavedPort(saved);
+  }
+  return true;
+}
+
+static bool loadLegacyPortsV2() {
+  LegacyPortsBlobV2 legacyBlob = {};
+  size_t actual = 0;
+  const TConfigStatus status =
+      configStore.read("ports", &legacyBlob, sizeof(legacyBlob), 2, &actual);
+  if (status != TConfigStatus::Ok) {
+#if VUESP_LOG_LEVEL >= 2
+    VUESP_LOG(2, "[config] v2 ports read: %d\n", (int)status);
+#endif
+    return false;
+  }
+  if (legacyBlob.count > 10) return false;
+
+  for (uint8_t i = 0; i < legacyBlob.count; i++) {
+    const LegacyPortV2& legacy = legacyBlob.ports[i];
+    Port saved = {};
+    saved.key = KEY_PORT;
+    saved.gpio = legacy.gpio;
+    saved.value = legacy.value;
+    saved.mode = legacy.mode;
+    saved.interrupt = legacy.interrupt;
+    saved.list = legacy.list;
+    saved.disabled = legacy.disabled;
+    saved.isButton = legacy.isButton;
+    saved.role = legacy.role;
+    saved.channel = legacy.channel;
+    saved.owner = legacy.owner;
+    if (saved.owner == PORT_OWNER_SERIAL || saved.owner == PORT_OWNER_MODBUS) {
+      saved.owner = PORT_OWNER_FREE;
+    }
+    applySavedPort(saved);
+  }
+
+  return true;
+}
+
 void setupFirstGPIO() {
   applyPinOverrides();
+  bool applyDefaults = false;
+  bool migrated = false;
+
   const TConfigStatus status =
       configStore.read("ports", &portsBlob, sizeof(portsBlob), CONFIG_PORTS_VERSION);
   if (status == TConfigStatus::Ok && portsBlob.count <= PORTS_MAX) {
     for (uint8_t i = 0; i < portsBlob.count; i++) {
-      Port saved = portsBlob.ports[i];
-      sanitizePort(saved);
+      applySavedPort(portsBlob.ports[i]);
+    }
+  } else {
+    if (status == TConfigStatus::VersionMismatch) {
+      migrated = loadLegacyPortsV2() || loadLegacyPortsV1();
+    }
+    if (!migrated) {
+      applyDefaults = true;
+    }
+#if VUESP_LOG_LEVEL >= 1
+    if (!migrated && status != TConfigStatus::NotFound) {
+      VUESP_LOG(1, "[config] ports read: %d\n", (int)status);
+    }
+#endif
+  }
 
-      for (int j = 0; j < ports_len; j++) {
-        if (ports[j].gpio == saved.gpio) {
-          ports[j] = saved;
-          break;
-        }
-      }
+  if (applyDefaults) applyDefaultServicePins();
+  markBmsPins();
+
+  for (int i = 0; i < ports_len; i++) {
+    if (isFixedGpio(ports[i].gpio)) {
+      normalizeFixedPort(ports[i]);
+    } else if (servicePinIsService(ports[i])) {
+      servicePinNormalize(ports[i]);
     }
   }
+
+  const char* error = nullptr;
+  if (!servicePinsValidate(ports, (uint8_t)ports_len, servicePinsCurrentBoard(), &error)) {
 #if VUESP_LOG_LEVEL >= 1
-  else if (status != TConfigStatus::NotFound) {
-    Serial.printf("[config] ports read: %d\n", (int)status);
-  }
+    VUESP_LOG(1, "[ports] invalid config: %s\n", error ? error : "unknown");
 #endif
+  } else if (migrated) {
+    portsBlob.count = (uint8_t)ports_len;
+    for (int i = 0; i < ports_len; i++) {
+      portsBlob.ports[i] = ports[i];
+      sanitizePort(portsBlob.ports[i]);
+    }
+    const TConfigStatus writeStatus =
+        configStore.write("ports", &portsBlob, sizeof(portsBlob),
+                          CONFIG_PORTS_VERSION);
+#if VUESP_LOG_LEVEL >= 1
+    if (writeStatus != TConfigStatus::Ok) {
+      VUESP_LOG(1, "[config] ports write: %d\n", (int)writeStatus);
+    }
+#endif
+  }
   initGPIO();
 }
 
@@ -531,19 +861,34 @@ void loopGPIO(uint32_t now) {
 
   if (tasks[KEY_PORT]) {
     if (port.command == CMD_SAVE) {
-      portsBlob.count = (uint8_t)ports_len;
       for (int i = 0; i < ports_len; i++) {
-        portsBlob.ports[i] = ports[i];
-        sanitizePort(portsBlob.ports[i]);
+        if (isFixedGpio(ports[i].gpio)) {
+          normalizeFixedPort(ports[i]);
+        } else if (servicePinIsService(ports[i])) {
+          servicePinNormalize(ports[i]);
+        }
       }
-      const TConfigStatus status =
-          configStore.write("ports", &portsBlob, 1 + (size_t)ports_len * sizeof(Port),
-                            CONFIG_PORTS_VERSION);
+      const char* error = nullptr;
+      if (!servicePinsValidate(ports, (uint8_t)ports_len, servicePinsCurrentBoard(),
+                               &error)) {
 #if VUESP_LOG_LEVEL >= 1
-      if (status != TConfigStatus::Ok) {
-        Serial.printf("[config] ports write: %d\n", (int)status);
-      }
+        VUESP_LOG(1, "[ports] save rejected: %s\n", error ? error : "unknown");
 #endif
+      } else {
+        portsBlob.count = (uint8_t)ports_len;
+        for (int i = 0; i < ports_len; i++) {
+          portsBlob.ports[i] = ports[i];
+          sanitizePort(portsBlob.ports[i]);
+        }
+        const TConfigStatus status =
+            configStore.write("ports", &portsBlob, sizeof(portsBlob),
+                              CONFIG_PORTS_VERSION);
+#if VUESP_LOG_LEVEL >= 1
+        if (status != TConfigStatus::Ok) {
+          VUESP_LOG(1, "[config] ports write: %d\n", (int)status);
+        }
+#endif
+      }
     }
     if (port.command == CMD_SET) setValueUpdate();
 

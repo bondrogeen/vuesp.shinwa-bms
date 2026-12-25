@@ -6,8 +6,9 @@ version: 1
 hardware:
   # off | slave | master
   role: off
-  rx: 27
-  tx: 14
+  # Defaults by board: ESP32/PICO32 rx 27, tx 14; ESP32-S3 rx 16, tx 17.
+  # rx: 27
+  # tx: 14
   de: -1
   coils:
     count: 0

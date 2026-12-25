@@ -1,5 +1,8 @@
 #ifndef _UnixTime_h
 #define _UnixTime_h
+
+#include <stdint.h>
+
 class UnixTime {
  public:
   UnixTime(int8_t gmt) {

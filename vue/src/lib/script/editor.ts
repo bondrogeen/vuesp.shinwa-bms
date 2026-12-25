@@ -166,7 +166,7 @@ const BUILTINS: ReadonlyArray<{
   params?: readonly string[];
 }> = [
   { name: 'log', insert: 'log()', caret: 4, detail: 'log(value, ...)', signature: 'log(value, ...)', description: 'Write values to the log.', params: ['value', '...'] },
-  { name: 'wait', insert: 'wait()', caret: 5, detail: 'wait(10ms | 1s)', signature: 'wait(10ms | 1s)', description: 'Pause this script; other scripts keep running.', params: ['time'] },
+  { name: 'wait', insert: 'wait()', caret: 5, detail: 'wait(1000) | wait(2, \'s\')', signature: 'wait(1000) | wait(2, \'s\')', description: 'Pause this script in milliseconds; the optional unit is ms, s, m or h.', params: ['time', 'unit'] },
   { name: 'call', insert: "call('')", caret: 6, detail: "call('script', ...)", signature: "call('script', ...)", description: 'Run another saved script.', params: ['name', '...'] },
   { name: 'set', insert: 'set()', caret: 4, detail: 'set(array, index, value)', signature: 'set(array, index, value)', description: 'Write a byte to an array.', params: ['array', 'index', 'value'] },
   { name: 'get', insert: 'get()', caret: 4, detail: 'get(array, index)', signature: 'get(array, index)', description: 'Read a byte from an array.', params: ['array', 'index'] },
@@ -316,16 +316,11 @@ function slotItems(manifest: CapabilityManifest): CompletionItem[] {
   add('s', manifest.vars.s, 'string');
   add('a', manifest.vars.a, 'array');
   add('p', manifest.vars.p, 'port');
-  add('e', manifest.vars.e, 'event');
   add('c', manifest.vars.c, 'call');
   return items;
 }
 
 function eventSnippet(name: string, params: readonly string[] = []): { insert: string; caret: number } {
-  if (params.length === 0) {
-    const insert = `on('${name}') {\n  \n}\n`;
-    return { insert, caret: insert.indexOf('\n') + 3 };
-  }
   const insert = `on('${name}', (${params.join(', ')}) => {\n  \n});\n`;
   return { insert, caret: insert.indexOf('\n') + 3 };
 }

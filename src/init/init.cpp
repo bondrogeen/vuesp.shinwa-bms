@@ -2,17 +2,15 @@
 
 #include <string.h>
 
+#include "../utils/log.h"
+
 #if defined(ARDUINO_ESP32C3_DEV)
 #include "esp_wifi.h"
-#endif
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
-#include <ETH.h>
 #endif
 
 uint8_t isFirstWifi = 0;
 
 Info infoFS = {KEY_INFO, DEF_DEVICE_FIRMWARE, 0, 0, 0};
-Event event = {KEY_EVENT, 0, 0, 0, 0, ""};
 
 Settings settings = {
     KEY_SETTINGS,
@@ -40,31 +38,12 @@ Settings settings = {
     DEF_ETH_DNS};
 
 void initEthernet() {
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
-  if (!settings.ethEnabled) return;
-  ETH.begin(ETH_ADDR, ETH_POWER_PIN, ETH_MDC_PIN, ETH_MDIO_PIN, ETH_TYPE, ETH_CLK_MODE);
-  if (settings.ethDhcp) {
-    // A zero address explicitly starts the DHCP client on ESP32 Arduino.
-    ETH.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));
-  } else {
-    ETH.config(IPAddress(settings.ethIp), IPAddress(settings.ethGateway), IPAddress(settings.ethSubnet),
-               IPAddress(settings.ethDns));
-  }
-#endif
 }
 
 void updateEthernetInfo(Info* info) {
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
-  const bool up = settings.ethEnabled && ETH.linkUp();
-  info->ethernet = up ? 1 : 0;
-  info->ethSpeed = up ? (uint8_t)ETH.linkSpeed() : 0;
-  const IPAddress ip = up ? ETH.localIP() : IPAddress(0, 0, 0, 0);
-  for (uint8_t i = 0; i < 4; i++) info->ethIp[i] = ip[i];
-#else
   info->ethernet = 0;
   info->ethSpeed = 0;
   memset(info->ethIp, 0, sizeof(info->ethIp));
-#endif
 }
 
 uint32_t lastTimeInit = 0;
@@ -78,17 +57,17 @@ void reboot() {
 
 void WiFiEvent(WiFiEvent_t event) {
 #if VUESP_LOG_LEVEL >= 2
-  Serial.printf("[WiFi-event] event: %d\n", event);
+  VUESP_LOG(2, "[WiFi-event] event: %d\n", event);
 #endif
   if (event == 7 || event == 3 || event == 115) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println(WiFi.localIP());
+    VUESP_LOGLN(1, WiFi.localIP());
 #endif
     isConnected = 1;
   }
   if (event == 8 || event == 5 || event == 116) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println("WiFi disconnected");
+    VUESP_LOGLN(1, "WiFi disconnected");
 #endif
     isConnected = 0;
   }

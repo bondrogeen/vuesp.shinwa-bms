@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compile } from './compiler.ts';
-import { decompile } from './decompiler.ts';
-import { readContainer } from './container.ts';
-import { DEFAULT_MANIFEST } from './types.ts';
-import { BYTECODE_EXAMPLES } from './examples.ts';
+import { configureScriptCore, compile, decompile, readContainer, BYTECODE_EXAMPLES } from 'vuesp-components/script/core';
+import { DEFAULT_MANIFEST, EVENT_ARG_NAMES } from './types.ts';
 import type { CapabilityManifest, CompileError, CompileResult } from './types.ts';
+
+configureScriptCore({ manifest: DEFAULT_MANIFEST, eventArgNames: EVENT_ARG_NAMES });
 
 function errorsText(errors: readonly CompileError[]): string {
   return errors.map((err) => `${err.code}@${err.pos.line}:${err.pos.column} ${err.message}`).join('\n');
@@ -66,6 +65,18 @@ test('device data fields read and write', () => {
   const result = roundTrip("$device.message = 'ok';\n$u0 = $device.analog;");
   assert.match(result.source, /\$device\.message = 'ok';/);
   assert.match(result.source, /\$u0 = \$device\.analog;/);
+});
+
+test('shared vars fields read and write', () => {
+  const result = roundTrip(
+    "$vars.u0 = 5;\n$vars.i0 = -3;\n$vars.f0 = 1.5;\n$vars.s0 = 'ok';\n$u0 = $vars.u0;\n$s0 = $vars.s1;",
+  );
+  assert.match(result.source, /\$vars\.u0 = 5;/);
+  assert.match(result.source, /\$vars\.i0 = -3;/);
+  assert.match(result.source, /\$vars\.f0 = 1\.5;/);
+  assert.match(result.source, /\$vars\.s0 = 'ok';/);
+  assert.match(result.source, /\$u0 = \$vars\.u0;/);
+  assert.match(result.source, /\$s0 = \$vars\.s1;/);
 });
 
 test('udpData receives the event type', () => {
@@ -217,18 +228,39 @@ test('ternary round-trips', () => {
 });
 
 test('event handler round-trips', () => {
-  const source = `on('btn') {
-  log($e0, $e1);
+  const source = `on('btn', (gpio, value) => {
+  log(gpio, value);
   $p2 = 1;
-}`;
+});`;
   const result = roundTrip(source);
   assert.match(result.source, /on\('btn', \(gpio, value\) =>/);
   assert.match(result.source, /log\(gpio, value\)/);
+  assert.doesNotMatch(result.source, /\$e\d/);
 });
 
-test('wait normalizes to milliseconds', () => {
-  const result = roundTrip('wait(1s);');
-  assert.equal(result.source, 'wait(1000ms);\n');
+test('wait defaults to milliseconds', () => {
+  const result = roundTrip('wait(1000);');
+  assert.equal(result.source, 'wait(1000);\n');
+});
+
+test('wait accepts a string unit', () => {
+  assert.equal(roundTrip("wait(2, 's');").source, 'wait(2000);\n');
+  assert.equal(roundTrip("wait(500, 'ms');").source, 'wait(500);\n');
+  assert.equal(roundTrip("wait(5, 'm');").source, 'wait(300000);\n');
+  assert.equal(roundTrip("wait(1, 'h');").source, 'wait(3600000);\n');
+});
+
+test('wait rejects the old unit suffix syntax', () => {
+  const result = compile('wait(1s);');
+  assert.equal(result.ok, false);
+});
+
+test('wait requires an integer value and a literal unit', () => {
+  assert.equal(compile("wait(1.5, 's');").errors[0]?.code, 'E_WAIT');
+  assert.equal(compile('wait(1, 2);').errors[0]?.code, 'E_WAIT');
+  assert.equal(compile("wait(1, 'd');").errors[0]?.code, 'E_WAIT');
+  assert.equal(compile('wait(-1);').ok, false);
+  assert.equal(compile("wait(0xffffffff, 's');").errors[0]?.code, 'E_WAIT');
 });
 
 test('external function round-trips', () => {
@@ -285,15 +317,42 @@ test('wrong arity is a compile error', () => {
 });
 
 test('unknown event is a compile error', () => {
-  const result = compile("on('nope') { }");
+  const result = compile("on('nope', () => { });");
   assert.equal(result.ok, false);
   assert.equal(result.errors[0].code, 'E_UNKNOWN_EVENT');
 });
 
-test('read-only event slot is rejected', () => {
+test('old event syntax is rejected', () => {
+  for (const source of ["on('btn') { }", "on('btn') { log(1); }"]) {
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    assert.equal(result.errors[0]?.code, 'E_EVENT_SYNTAX');
+  }
+});
+
+test('event handler without parameters compiles', () => {
+  assert.equal(compile("on('btn', () => { });").ok, true);
+});
+
+test('multiline whitespace before handler arrow is accepted', () => {
+  const result = roundTrip("on('time',\n  (hours, minutes) => { log(hours, minutes); });");
+  assert.match(result.source, /on\('time', \(hours, minutes\) =>/);
+  assert.match(result.source, /log\(hours, minutes\)/);
+});
+
+test('event slots are rejected in favour of named parameters', () => {
+  for (const source of ['$e0 = 1;', 'log($e0);', 'on(\'btn\', (gpio) => { log($e0); });']) {
+    const result = compile(source);
+    assert.equal(result.ok, false);
+    assert.equal(result.errors[0]?.code, 'E_EVENT_SLOT');
+  }
+});
+
+test('event slot assignment error is explicit', () => {
   const result = compile('$e0 = 1;');
   assert.equal(result.ok, false);
-  assert.equal(result.errors[0].code, 'E_READONLY');
+  assert.equal(result.errors[0].code, 'E_EVENT_SLOT');
+  assert.equal(compile('$u0 = 1;').ok, true);
 });
 
 test('slot range is checked', () => {
@@ -316,7 +375,7 @@ test('port above 39 is rejected', () => {
 });
 
 test('duplicate handler is rejected', () => {
-  const result = compile("on('btn') { } on('btn') { }");
+  const result = compile("on('btn', () => { }) on('btn', () => { })");
   assert.equal(result.ok, false);
   assert.equal(result.errors[0].code, 'E_DUPLICATE_EVENT');
 });
@@ -341,14 +400,15 @@ test('syntax error has a position', () => {
 });
 
 test('explicit return stays in handler', () => {
-  const source = `on('btn') {
-  if ($e1 == 1) {
+  const source = `on('btn', (gpio, value) => {
+  if (value == 1) {
     return;
   }
   $p2 = 0;
-}`;
+});`;
   const result = roundTrip(source);
   assert.match(result.source, /return;/);
+  assert.match(result.source, /on\('btn', \(gpio, value\) =>/);
 });
 
 test('studio examples compile', () => {
@@ -402,6 +462,16 @@ test('all shipped examples fit the 512-byte container', () => {
     assert.ok(result.bytecode, `${example.name}: bytecode is missing`);
     assert.ok(result.bytecode.length <= DEFAULT_MANIFEST.maxCodeBytes, `${example.name}: ${result.bytecode.length} bytes`);
   }
+});
+
+test('decompiled handler uses named arrow parameters, not event slots', () => {
+  const result = compile("on('btn', (gpio, value) => { log(gpio, value); $p2 = 1; });");
+  const decoded = decompile(ok(result), { manifest: DEFAULT_MANIFEST });
+  assert.ok(decoded.ok, errorsText(decoded.errors));
+  assert.ok(decoded.source !== undefined);
+  assert.doesNotMatch(decoded.source, /\$e/);
+  assert.match(decoded.source, /on\('btn', \(gpio, value\) =>/);
+  assert.match(decoded.source, /log\(gpio, value\)/);
 });
 
 test('named handler arguments round-trip', () => {
